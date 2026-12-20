@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>GlassDesk desktop</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="widget.css">
+<style>
+  #fxBack { position: fixed; inset: 0; pointer-events: none; z-index: 0; width: 100%; height: 100%; }
+  #fxFront { position: fixed; inset: 0; pointer-events: none; z-index: 4; width: 100%; height: 100%; }
+  #dim { position: fixed; inset: 0; background: rgba(0, 0, 0, .28); backdrop-filter: blur(0px); opacity: 0; pointer-events: none; transition: opacity .35s; z-index: 1; }
+  .editing #dim { opacity: 1; pointer-events: auto; }
+  #layer { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+  #bar { position: fixed; left: 50%; top: 18px; transform: translate(-50%, -90px); height: 54px; border-radius: 27px; display: flex; align-items: center; gap: 8px;
+         padding: 0 7px 0 20px; z-index: 10; transition: transform .45s cubic-bezier(.2, 1.2, .3, 1); box-shadow: 0 14px 30px -12px rgba(0, 0, 0, .45); }
+  .editing #bar { transform: translate(-50%, 0); }
+  #bar .t { font-size: 13.5px; font-weight: 600; text-shadow: var(--tsh); white-space: nowrap; margin-right: 8px; }
+  #bar .t small { display: block; font-size: 11px; color: var(--fg2); font-weight: 500; }
+  .pill { border: 0; height: 40px; border-radius: 20px; padding: 0 18px; font: 600 14px var(--font); cursor: pointer; color: var(--fg);
+          background: rgba(255, 255, 255, .18); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .45); white-space: nowrap; }
+  .pill:hover { background: rgba(255, 255, 255, .28); }
+  .pill.blue { background: #0a84ff; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+  #sheet { position: fixed; left: 50%; bottom: 40px; width: min(860px, 92vw); transform: translate(-50%, 130%); border-radius: 30px; padding: 20px; z-index: 11;
+           transition: transform .5s cubic-bezier(.2, 1.1, .3, 1); box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .6); }
+  #sheet.on { transform: translate(-50%, 0); }
+  #sheet h3 { margin: 0 0 14px 4px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; display: flex; justify-content: space-between; align-items: center; }
+  .wg { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
+  .wg-i { border-radius: 18px; padding: 12px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .2); display: flex; flex-direction: column; gap: 8px; }
+  .wg-i .e { font-size: 24px; }
+  .wg-i b { font-size: 13px; }
+  .wg-i .sz { display: flex; gap: 4px; margin-top: auto; }
+  .wg-i .sz button { flex: 1; height: 26px; border-radius: 13px; border: 0; font: 600 12px var(--font); color: var(--fg); background: rgba(255, 255, 255, .16); cursor: pointer; }
+  .wg-i .sz button:hover { background: #0a84ff; color: #fff; }
+</style>
+</head>
+<body>
+  <canvas id="fxBack"></canvas><canvas id="fxFront"></canvas>
+  <div id="dim"></div>
+  <div id="layer"></div>
+  <div id="bar"><div class="t">Режим правки<small>Перетаскивай виджеты · Esc — выйти</small></div><button class="pill" id="addBtn">＋ Виджет</button><button class="pill blue" id="doneBtn">Готово</button></div>
+  <div id="sheet"><h3>Добавить виджет <button class="pill" id="sheetClose" style="height:32px;padding:0 14px">Закрыть</button></h3><div class="wg" id="wg"></div></div>
+  <script src="tauri-api.js"></script>
+  <script src="common.js"></script>
+  <script src="icons.js"></script>
+  <script src="widgets.js"></script>
+  <script src="effects.js"></script>
+  <script>
+  (async () => {
+    await GD.init();
+    const layer = document.getElementById('layer');
+    const inst = new Map();
+    let dragging = null, interactive = false;
+
+    api.on('media', (m) => { GD.lastMedia = m; GD.emit('media', m); });
+    api.on('audio', (b) => { GD.lastAudio = { at: performance.now(), b }; });
+
+    function makeCtx() {
+      const timers = [], subs = [];
+      return {
+        every(fn, ms) { timers.push(setInterval(fn, ms)); },
+        timeout(fn, ms) { timers.push(setTimeout(fn, ms)); },
+        on(ev, fn) { GD.on(ev, fn); subs.push([ev, fn]); },
+        dispose() { timers.forEach((t) => { clearInterval(t); clearTimeout(t); }); subs.forEach(([e, f]) => GD.off(e, f)); },
+      };
+    }
+
+    function place(card, w) {
+      card.style.left = (w.x - GD.display.x) + 'px';
+      card.style.top = (w.y - GD.display.y) + 'px';
+    }
+
+    function mount(w, from) {
+      const [cw, ch] = GD.state.sizes[w.size] || GD.state.sizes.small;
+      const card = document.createElement('div');
+      card.className = 'card' + (w.opts && w.opts.bare ? ' bare' : '');
+      card.dataset.id = w.id; card.dataset.size = w.size; card.dataset.type = w.type;
+      card.style.width = cw + 'px'; card.style.height = ch + 'px';
+      if (from) {
+        // смена размера: карточка сразу нужного размера, а видео-карта (GPU) плавно растягивает её из старого — без пересчёта на каждом кадре
+        card.classList.add('in', 'a-grow');
+        card.style.transition = 'none';
+        card.style.transformOrigin = '0 0';
+        card.style.transform = `scale(${(from.w / cw).toFixed(4)}, ${(from.h / ch).toFixed(4)})`;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          card.style.transition = 'transform .55s cubic-bezier(.2, 1.05, .3, 1)';
+          card.style.transform = '';
+          setTimeout(() => { card.style.transition = ''; card.style.transformOrigin = ''; card.classList.remove('a-grow'); reportHits(); }, 600);
+        }));
+      }
+      card.innerHTML = `<div class="content"></div><button class="w-remove" title="Удалить"><svg viewBox="0 0 20 20"><path d="M5 10h10" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>`;
+      place(card, w);
+      layer.appendChild(card);
+      if (!(w.opts && w.opts.bare)) GD.glass(card);
+      GD.interactive(card);
+      const ctx = makeCtx();
+      let api2 = {};
+      try { api2 = (Widgets[w.type] || Widgets.clock).mount(card.querySelector('.content'), w, ctx) || {}; } catch (e) { console.error(e); }
+      card.querySelector('.w-remove').addEventListener('click', (e) => { e.stopPropagation(); api.removeWidget(w.id); });
+      enableDrag(card);
+      // двойной клик по виджету открывает его «окно» (заметки, календарь, таймеры...)
+      card.addEventListener('dblclick', (e) => {
+        if (GD.editMode || e.target.closest('button, input, textarea, select, a, .no-dbl')) return;
+        const i = inst.get(w.id);
+        if (i && i.api.open) { e.preventDefault(); GD.openFrom = card; GD.anim(card, 'a-press', 300); i.api.open(); GD.openFrom = null; }
+      });
+      inst.set(w.id, { w, card, ctx, api: api2 });
+      requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('in')));
+    }
+
+    function unmount(id) {
+      const i = inst.get(id); if (!i) return;
+      i.ctx.dispose();
+      GD.glassEls = GD.glassEls.filter((g) => g.el !== i.card);
+      i.card.remove();
+      inst.delete(id);
+    }
+
+    /* Сообщаем Rust-части, где лежат виджеты: там окно ловит мышь, в остальных местах клики идут на рабочий стол */
+    let hitSig = '';
+    function reportHits() {
+      if (!api.setHitRects) return;
+      const rects = [];
+      document.querySelectorAll('#layer .card, #layer .pop, .pnl-back').forEach((n) => {
+        const r = n.getBoundingClientRect();
+        rects.push({ x: Math.floor(r.left) - 2, y: Math.floor(r.top) - 2, w: Math.ceil(r.width) + 4, h: Math.ceil(r.height) + 4 });
+      });
+      const sig = JSON.stringify(rects);
+      if (sig !== hitSig) { hitSig = sig; api.setHitRects(rects); }
+    }
+    setInterval(reportHits, 1500);
+    addEventListener('resize', () => setTimeout(reportHits, 100));
+    api.on('hit', (v) => {
+      if (v) return;
+      for (const i of inst.values()) { i.card.style.transform = ''; i.card.style.removeProperty('--mx'); i.card.style.removeProperty('--my'); i.card.style.removeProperty('--gx'); }
+    });
+
+    function reconcile() {
+      const ids = new Set();
+      for (const w of GD.cfg.widgets) {
+        ids.add(w.id);
+        const i = inst.get(w.id);
+        if (!i) { mount(w); continue; }
+        const bare = (x) => !!(x.opts && x.opts.bare);
+        if (i.w.size !== w.size || i.w.type !== w.type || bare(i.w) !== bare(w) || (i.w.opts || {}).style !== (w.opts || {}).style) {
+          const from = i.w.size !== w.size && i.w.type === w.type ? { w: i.card.offsetWidth, h: i.card.offsetHeight } : null;
+          unmount(w.id); mount(w, from); continue;
+        }
+        i.w = w;
+        if (dragging !== i.card) place(i.card, w);
+        i.api.update && i.api.update(w);
+      }
+      for (const id of [...inst.keys()]) if (!ids.has(id)) unmount(id);
+      GD.updateGlass();
+      requestAnimationFrame(reportHits);
+    }
+
+    /* Перетаскивание в режиме правки */
+    function enableDrag(card) {
+      let sx, sy, ox, oy, moved;
+      card.addEventListener('pointerdown', (e) => {
+        if (!GD.editMode || e.button !== 0 || e.target.closest('.w-remove')) return;
+        e.preventDefault();
+        card.setPointerCapture(e.pointerId);
+        dragging = card; moved = false;
+        sx = e.clientX; sy = e.clientY; ox = card.offsetLeft; oy = card.offsetTop;
+        card.classList.add('dragging');
+      });
+      card.addEventListener('pointermove', (e) => {
+        if (dragging !== card) return;
+        const nx = Math.max(-20, Math.min(innerWidth - card.offsetWidth + 20, ox + e.clientX - sx));
+        const ny = Math.max(-20, Math.min(innerHeight - card.offsetHeight + 20, oy + e.clientY - sy));
+        card.style.left = nx + 'px'; card.style.top = ny + 'px';
+        moved = true;
+        GD.updateGlass();
+      });
+      const end = () => {
+        if (dragging !== card) return;
+        dragging = null;
+        card.classList.remove('dragging');
+        if (!moved) return;
+        const x = Math.round(card.offsetLeft / 4) * 4, y = Math.round(card.offsetTop / 4) * 4;
+        card.style.left = x + 'px'; card.style.top = y + 'px';
+        GD.updateGlass();
+        api.updateWidget(card.dataset.id, { x: x + GD.display.x, y: y + GD.display.y });
+        reportHits();
+      };
+      card.addEventListener('pointerup', end);
+      card.addEventListener('pointercancel', end);
+    }
+
+    /* Клики сквозь пустые места рабочего стола: ловим мышь только над виджетами */
+    window.addEventListener('mousemove', (e) => {
+      if (GD.editMode) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const over = !!(el && el.closest('.card, .pop, .pnl-back'));
+      if (over !== interactive) { interactive = over; api.deskInteractive(over); }
+    });
+    document.addEventListener('mouseleave', () => { if (interactive && !GD.editMode) { interactive = false; api.deskInteractive(false); } });
+
+    /* Всплывающие окошки (планы в календаре и т.п.) */
+    let pop = null;
+    function closePop() {
+      if (!pop) return;
+      const p = pop; pop = null;
+      GD.glassEls = GD.glassEls.filter((g) => g.el !== p);
+      p.style.transition = 'opacity .15s, transform .15s'; p.style.opacity = '0'; p.style.transform = 'scale(.96)';
+      setTimeout(() => { p.remove(); reportHits(); }, 160);
+    }
+    GD.popover = (card, build) => {
+      closePop();
+      const box = document.createElement('div');
+      box.className = 'pop';
+      layer.appendChild(box);
+      GD.glass(box);
+      const inner = document.createElement('div');
+      inner.style.position = 'relative';
+      box.appendChild(inner);
+      build(inner, closePop);
+      const r = card.getBoundingClientRect(), W = 300, H = box.offsetHeight;
+      let x = r.right + 14 + W < innerWidth ? r.right + 14 : r.left - 14 - W;
+      let y = Math.max(12, Math.min(innerHeight - H - 12, r.top));
+      box.style.left = Math.max(12, x) + 'px'; box.style.top = y + 'px';
+      pop = box;
+      requestAnimationFrame(() => { GD.updateGlass(); reportHits(); });
+      new ResizeObserver(() => GD.updateGlass()).observe(box);
+    };
+    window.addEventListener('mousedown', (e) => { if (pop && !e.target.closest('.pop') && !e.target.closest('[data-day]')) closePop(); }, true);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (pop) closePop(); else closePanel(); } });
+
+    /* Большое окно виджета поверх рабочего стола (открывается двойным кликом) */
+    let pnl = null;
+    function closePanel() {
+      if (!pnl) return;
+      const p = pnl; pnl = null;
+      try { p.ctl.onClose && p.ctl.onClose(); } catch (e) { console.error(e); }
+      p.back.classList.remove('on'); p.back.classList.add('out');
+      setTimeout(() => { GD.glassEls = GD.glassEls.filter((g) => g.el !== p.box); p.back.remove(); reportHits(); }, 380);
+    }
+    GD.closePanel = closePanel;
+    GD.panel = (build, { w = 720, h = 520, cls = '' } = {}) => {
+      closePop(); closePanel();
+      const back = document.createElement('div'); back.className = 'pnl-back';
+      const box = document.createElement('div'); box.className = 'pnl ' + cls;
+      box.style.width = Math.min(w, innerWidth - 40) + 'px'; box.style.height = Math.min(h, innerHeight - 40) + 'px';
+      back.appendChild(box); document.body.appendChild(back); // поверх снега и эффектов
+      GD.glass(box);
+      const inner = document.createElement('div'); inner.className = 'pnl-in'; box.appendChild(inner);
+      const x = document.createElement('button'); x.className = 'pnl-x'; x.title = 'Закрыть (Esc)';
+      x.innerHTML = '<svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+      x.onclick = closePanel; box.appendChild(x);
+      back.addEventListener('mousedown', (e) => { if (e.target === back) closePanel(); });
+      // окно «вылетает» из виджета, по которому кликнули, и при закрытии возвращается в него
+      const from = GD.openFrom;
+      // стекло выравниваем один раз — сразу для конечного положения окна, во время анимации ничего не пересчитываем
+      box.style.transition = 'none'; box.style.transform = 'translate(-50%, -50%)';
+      GD.updateGlass();
+      box.style.transform = ''; void box.offsetWidth; box.style.transition = '';
+      if (from && from.isConnected) {
+        const r = from.getBoundingClientRect(), bw = box.offsetWidth, bh = box.offsetHeight;
+        box.style.setProperty('--dx', (r.left + r.width / 2 - innerWidth / 2) + 'px');
+        box.style.setProperty('--dy', (r.top + r.height / 2 - innerHeight / 2) + 'px');
+        box.style.setProperty('--sc', Math.min(0.9, Math.max(0.2, Math.max(r.width / bw, r.height / bh))).toFixed(3));
+      }
+      back.classList.add('intro'); setTimeout(() => back.classList.remove('intro'), 900);
+      const ctl = { close: closePanel, onClose: null, box };
+      pnl = { back, box, ctl };
+      try { build(inner, ctl); } catch (e) { console.error(e); }
+      requestAnimationFrame(() => requestAnimationFrame(() => { back.classList.add('on'); reportHits(); }));
+      return ctl;
+    };
+    window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) closePop(); }, 100));
+
+    /* Режим правки */
+    const sheet = document.getElementById('sheet');
+    GD.glass(document.getElementById('bar'));
+    GD.glass(sheet);
+    document.getElementById('doneBtn').onclick = () => api.setEditMode(false);
+    document.getElementById('dim').onclick = () => { if (sheet.classList.contains('on')) sheet.classList.remove('on'); else api.setEditMode(false); };
+    document.getElementById('addBtn').onclick = () => { sheet.classList.toggle('on'); setTimeout(() => GD.updateGlass(), 520); };
+    document.getElementById('sheetClose').onclick = () => sheet.classList.remove('on');
+    const EM = { clock: '🕐', analog: '🕰️', calendar: '📅', weather: '⛅', notes: '📝', todo: '✅', photo: '🖼️', countdown: '⏳', music: '🎵', text: '🔤', pomodoro: '🍅', ringclock: '⭕', dayname: '🗓️', folder: '🗂️' };
+    document.getElementById('wg').innerHTML = Object.entries(GD.state.types).map(([t, d]) =>
+      `<div class="wg-i"><span class="e">${EM[t] || '▫️'}</span><b>${d.name}</b><div class="sz">${d.sizes.map((s) => `<button data-t="${t}" data-s="${s}">${s === 'small' ? 'S' : s === 'medium' ? 'M' : s === 'xl' ? 'XL' : 'L'}</button>`).join('')}</div></div>`).join('');
+    document.querySelectorAll('#wg button').forEach((b) => b.onclick = () => { api.addWidget(b.dataset.t, b.dataset.s); sheet.classList.remove('on'); });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && GD.editMode) api.setEditMode(false); });
+    GD.on('edit', (v) => {
+      if (!v) sheet.classList.remove('on');
+      closePop(); closePanel();
+      for (const i of inst.values()) i.api.edit && i.api.edit(v);
+      requestAnimationFrame(() => GD.updateGlass());
+    });
+
+    /* Живые эффекты: снег с оседанием на виджетах, дождь, туман, звёзды, сияние... */
+    FX.init(document.getElementById('fxBack'), document.getElementById('fxFront'), () => {
+      const out = [];
+      for (const i of inst.values()) {
+        if (i.card.classList.contains('dragging') || i.card.classList.contains('bare')) continue;
+        const r = i.card.getBoundingClientRect();
+        out.push({ id: i.w.id + ':' + Math.round(r.width), x: r.left, y: r.top, w: r.width, rad: parseFloat(getComputedStyle(i.card).borderTopLeftRadius) || 20 });
+      }
+      return out;
+    });
+    const syncSnow = () => FX.sync(GD.cfg.effects);
+    GD.on('config', () => { reconcile(); syncSnow(); });
+    GD.on('wallpaper', () => reconcile());
+    reconcile(); syncSnow();
+    if (window.Cal) Cal.init();
+  })();
+  </script>
+</body>
+</html>

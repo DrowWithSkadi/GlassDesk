@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GlassDesk",
+  "version": "2.1.2",
+  "identifier": "com.glassdesk.app",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": { "csp": null, "assetProtocol": { "enable": true, "scope": ["**", "**/*", "$APPDATA/**", "$LOCALAPPDATA/**", "$HOME/**", "$DATA/**"] } }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/icon.png"] }
+}

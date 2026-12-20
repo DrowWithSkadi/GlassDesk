@@ -1,0 +1,78 @@
+@font-face { font-family: 'Inter'; src: url('../assets/fonts/inter-cyrillic.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Inter'; src: url('../assets/fonts/inter-latin.woff2') format('woff2'); font-weight: 100 900; }
+
+:root {
+  --blur: 14px; --tint: .14; --shine: .75; --light: 1; --sat: 1.7; --radius: 28px;
+  --tintc: 255, 255, 255;
+  --fg: #fff; --fg2: rgba(255, 255, 255, .72); --fg3: rgba(255, 255, 255, .45);
+  --tsh: 0 1px 2px rgba(0, 0, 0, .22);
+  --accent: #ff9f0a; --red: #ff453a; --blue: #0a84ff; --green: #30d158;
+  --font: 'Inter', 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+}
+@property --gx { syntax: '<percentage>'; inherits: true; initial-value: 28%; }
+:root.st-clear { --tsh: 0 1px 2px rgba(0, 0, 0, .45), 0 0 12px rgba(0, 0, 0, .3); }
+.st-clear .g-tint { background: linear-gradient(180deg, rgba(0, 0, 0, calc(var(--shade, .08) * .4)), rgba(0, 0, 0, var(--shade, .08))), rgba(var(--tintc), var(--tint)); }
+:root.st-light { --tintc: 255, 255, 255; --fg: #111114; --fg2: rgba(0, 0, 0, .6); --fg3: rgba(0, 0, 0, .38); --tsh: none; --red: #ff3b30; }
+:root.st-dark { --tintc: 18, 18, 22; }
+
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font-family: var(--font); color: var(--fg); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; font-feature-settings: 'cv11', 'ss01', 'tnum'; }
+* { box-sizing: border-box; }
+button { font-family: inherit; }
+
+/* ---------- Жидкое стекло ---------- */
+.glass { position: relative; border-radius: var(--radius); isolation: isolate; }
+.g-lens { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; z-index: -3; }
+.g-filt { position: absolute; inset: 0; }
+.g-bg {
+  position: absolute; inset: -60px;
+  background-color: #2a2a35; background-image: var(--wall); background-repeat: no-repeat;
+  filter: blur(var(--blur)) saturate(var(--sat));
+}
+.g-tint { position: absolute; inset: 0; border-radius: inherit; background: rgba(var(--tintc), var(--tint)); z-index: -2; pointer-events: none; }
+.g-tint::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; opacity: var(--noise, 0); mix-blend-mode: overlay; pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.g-shine {
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  box-shadow:
+    inset 0 0 0 .6px rgba(255, 255, 255, calc(var(--shine) * .32)),
+    inset 1.6px 2px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .95)),
+    inset -1.4px -1.8px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .55)),
+    inset 0 0 22px -8px rgba(255, 255, 255, calc(var(--shine) * .55));
+  background: radial-gradient(130% 95% at var(--mx, 22%) var(--my, -12%), rgba(255, 255, 255, calc(var(--light) * var(--shine) * .26)), rgba(255, 255, 255, 0) 58%);
+  transition: background-position .2s;
+}
+/* «Оконное» стекло: градиентная кромка как у шторки iPhone + диагональные отражения */
+.g-shine::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.3px; pointer-events: none;
+  background: linear-gradient(140deg,
+    rgba(255, 255, 255, calc(var(--shine) * .95)) 0%, rgba(255, 255, 255, calc(var(--shine) * .25)) 22%,
+    rgba(255, 255, 255, 0) 45%, rgba(255, 255, 255, calc(var(--shine) * .1)) 70%, rgba(255, 255, 255, calc(var(--shine) * .7)) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.g-shine::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: var(--glare, 0);
+  background:
+    linear-gradient(115deg,
+      rgba(255, 255, 255, 0) calc(var(--gx) - 16%), rgba(255, 255, 255, .26) calc(var(--gx) - 6%),
+      rgba(255, 255, 255, .07) var(--gx), rgba(255, 255, 255, 0) calc(var(--gx) + 3%),
+      rgba(255, 255, 255, 0) calc(var(--gx) + 11%), rgba(255, 255, 255, .13) calc(var(--gx) + 15%),
+      rgba(255, 255, 255, 0) calc(var(--gx) + 21%)),
+    linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 34%),
+    radial-gradient(90% 60% at 50% 115%, rgba(255, 255, 255, .12), rgba(255, 255, 255, 0) 70%);
+  mix-blend-mode: screen;
+  transition: --gx .6s cubic-bezier(.2, .8, .2, 1);
+}
+.g-rimbox { display: none; position: absolute; inset: 0; -webkit-mask-repeat: no-repeat; }
+.g-rim { position: absolute; inset: -60px; background-image: var(--wall); background-repeat: no-repeat; }
+/* Стекло Apple: середина прозрачная и чуть темнее, линза, лёгкое размытие и блик — только тонкая полоса по краю */
+.lens-edge .g-rimbox { display: block; }
+.lens-edge .g-bg { filter: blur(var(--blur)) saturate(var(--sat)); }
+.lens-edge.st-clear .g-tint { background: linear-gradient(rgba(0, 0, 0, var(--shade, .22)), rgba(0, 0, 0, var(--shade, .22))), rgba(var(--tintc), var(--tint)); }
+.lens-edge .g-shine { background: none;
+  box-shadow: inset 0 0 0 .6px rgba(255, 255, 255, calc(var(--shine) * .26)), inset 1.2px 1.5px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .9)), inset -1px -1.3px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .5)); }
+.lens-edge .g-shine::before { opacity: .45; }
+.g-svg { position: absolute; width: 0; height: 0; pointer-events: none; overflow: hidden; }

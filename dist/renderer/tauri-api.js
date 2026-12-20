@@ -1,0 +1,63 @@
+/* Мост: тот же объект window.api, что и раньше, но поверх Tauri (Rust).
+   В режиме превью (Electron) api уже есть — тогда файл ничего не делает. */
+(function () {
+  if (window.api || !window.__TAURI__) return;
+  const T = window.__TAURI__;
+  const inv = T.core.invoke;
+  const me = T.webviewWindow.getCurrentWebviewWindow();
+  const on = (ch, fn) => { me.listen(ch, (e) => fn(e.payload)); };
+  window.api = {
+    getState: () => inv('get_state'),
+    on,
+    setConfig: (patch) => inv('config_set', { patch }),
+    addWidget: (type, size, opts) => inv('widget_add', { kind: type, size, opts: opts || null }),
+    updateWidget: (id, patch) => inv('widget_update', { id, patch }),
+    removeWidget: (id) => inv('widget_remove', { id }),
+    pickPhoto: (id) => inv('widget_photo', { id }),
+    addPhotos: (id, paths) => inv('photos_add', { id, paths }),
+    clearPhotos: (id) => inv('photos_clear', { id }),
+    setEditMode: (v) => inv('set_edit_mode_cmd', { v }),
+    openSettings: (s) => inv('open_settings_cmd', { section: s || null }),
+    sysStats: () => Promise.resolve({ cpu: 0, mem: 0, memTotal: 0, disk: 0, uptime: 0, cores: 0 }),
+    dockHover: () => {},
+    deskInteractive: () => {},
+    setHitRects: (rects) => inv('set_hit_rects', { rects }),
+    dockLaunch: (id) => inv('dock_launch', { id }),
+    dockContext: (id) => inv('dock_context', { id: id || null }),
+    dockAdd: (paths) => inv('dock_add', { paths }),
+    dockPick: () => inv('dock_pick'),
+    dockRemove: (id) => inv('dock_remove', { id }),
+    dockMove: (id, to) => inv('dock_move', { id, to }),
+    wallFile: (f) => inv('wall_file', { file: f || null }),
+    wallSystem: () => inv('wall_system'),
+    wallFit: () => inv('wall_fit'),
+    reset: () => inv('reset_all'),
+    close: () => inv('win_close'),
+    minimize: () => inv('win_min'),
+    maximize: () => inv('win_max'),
+    startDrag: () => me.startDragging(),
+    quit: () => inv('app_quit'),
+    mediaCtl: (a) => inv('media_ctl', { action: a }),
+    mediaSeek: (pos) => inv('media_seek', { pos: +pos || 0 }),
+    mediaFocus: () => inv('media_focus'),
+    calFetch: (id, url) => inv('cal_fetch', { id, url }),
+    calCached: (id) => inv('cal_cached', { id }),
+    calRemove: (id) => inv('cal_remove', { id }),
+    libraryOpen: () => inv('library_open'),
+    libraryClose: () => inv('library_close'),
+    libraryClosed: () => inv('library_closed_cmd'),
+    appsList: () => inv('apps_list'),
+    appsRescan: () => inv('apps_rescan'),
+    appsLaunch: (id) => inv('apps_launch', { id }),
+    appsContext: (id) => inv('apps_context', { id }),
+    launchApp: (a) => inv('launch_app', { appV: a }),
+    notify: (title, body) => inv('notify', { title, body }),
+    openUrl: (url) => inv('open_url', { url }),
+    uninstall: () => inv('uninstall'),
+    updateState: () => inv('update_state'),
+    updateCheck: () => inv('update_check_cmd'),
+    updateDownload: () => inv('update_download_cmd'),
+    updateApply: () => inv('update_apply_cmd'),
+    pathForFile: () => null,
+  };
+})();

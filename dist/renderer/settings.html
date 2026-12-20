@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>GlassDesk — Настройки</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <div class="bgwall wall-align"></div>
+  <div class="bgshade"></div>
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="tb-title" data-tauri-drag-region><img src="../assets/icon.png" alt=""> GlassDesk</div>
+    <div class="tb-btns">
+      <button id="bMin" title="Свернуть"><svg viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      <button id="bMax" title="Развернуть"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+      <button id="bClose" class="x" title="Закрыть"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    </div>
+  </header>
+  <div class="layout">
+    <aside class="side">
+      <h1>Настройки</h1>
+      <nav id="nav"></nav>
+      <div class="side-foot">
+        <button class="edit-btn" id="editBtn">Изменить рабочий стол</button>
+      </div>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+  <script src="tauri-api.js"></script>
+  <script src="common.js"></script>
+  <script src="icons.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

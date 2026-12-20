@@ -1,0 +1,1210 @@
+// GlassDesk 2 — Rust + Tauri. Окна, трей, горячие клавиши, Windows API, обновления.
+#![windows_subsystem = "windows"]
+
+mod apps;
+mod audio;
+mod defaults;
+mod media;
+mod win;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
+
+const AUMID: &str = "com.glassdesk.app";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Deserialize, Clone, Copy, Debug, Default)]
+struct Rect { x: f64, y: f64, w: f64, h: f64 }
+
+struct St {
+    cfg: Mutex<Value>,
+    data: PathBuf,
+    edit: AtomicBool,
+    hidden: AtomicBool,
+    taskbar_hidden: AtomicBool,
+    library: AtomicBool,
+    quitting: AtomicBool,
+    hits: Mutex<HashMap<String, Vec<Rect>>>,
+    inside: Mutex<HashMap<String, bool>>,
+    geo: Mutex<HashMap<String, (i32, i32, f64)>>,
+    wall: Mutex<(String, u128)>,
+    apps: Mutex<Vec<Value>>,
+    apps_at: Mutex<Option<Instant>>,
+    apps_busy: AtomicBool,
+    update: Mutex<Value>,
+    manifest: Mutex<Option<Value>>,
+    fg: Mutex<String>,
+    media_tx: Mutex<Option<Sender<String>>>,
+    last_media: Mutex<Value>,
+    audio_on: Arc<AtomicBool>,
+    audio_quit: Arc<AtomicBool>,
+}
+type S = Arc<St>;
+
+fn st(app: &AppHandle) -> S { app.state::<S>().inner().clone() }
+
+/* ---------------- Пути и утилиты ---------------- */
+fn enc_uri(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => o.push(*b as char),
+            _ => o.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    o
+}
+/// Локальный файл → адрес, который понимает WebView (asset-протокол Tauri)
+fn asset_url(p: &Path) -> String { format!("http://asset.localhost/{}", enc_uri(&p.to_string_lossy())) }
+fn mtime(p: &Path) -> u128 { std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0) }
+fn now_ms() -> u128 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0) }
+
+fn install_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("Programs").join("GlassDesk") }
+fn start_menu_lnk() -> PathBuf { PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Microsoft\\Windows\\Start Menu\\Programs\\GlassDesk.lnk") }
+fn desktop_lnk() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Desktop\\GlassDesk.lnk") }
+
+/* ---------------- Монитор ---------------- */
+struct Mon { x: i32, y: i32, w: i32, h: i32, scale: f64 }
+fn mon(app: &AppHandle) -> Mon {
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let p = m.position(); let s = m.size();
+        return Mon { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32, scale: m.scale_factor() };
+    }
+    Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0 }
+}
+fn display_logical(app: &AppHandle) -> Value {
+    let m = mon(app);
+    json!({ "x": m.x as f64 / m.scale, "y": m.y as f64 / m.scale, "width": m.w as f64 / m.scale, "height": m.h as f64 / m.scale })
+}
+fn work_area_logical(app: &AppHandle) -> (i64, i64, i64, i64) {
+    let m = mon(app);
+    let (x, y, w, h) = win::work_area();
+    let s = m.scale;
+    ((x as f64 / s) as i64, (y as f64 / s) as i64, (w as f64 / s) as i64, (h as f64 / s) as i64)
+}
+
+/* ---------------- Конфиг ---------------- */
+fn cfg_path(s: &St) -> PathBuf { s.data.join("config.json") }
+fn save(s: &St) {
+    let txt = serde_json::to_string_pretty(&*s.cfg.lock().unwrap()).unwrap_or_default();
+    let tmp = s.data.join("config.json.tmp");
+    if std::fs::write(&tmp, txt).is_ok() { let _ = std::fs::rename(&tmp, cfg_path(s)); }
+}
+fn load_cfg(data: &Path, wa: (i64, i64, i64, i64)) -> (Value, bool) {
+    let mut d = defaults::default_config(wa);
+    match std::fs::read_to_string(data.join("config.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        Some(saved) => {
+            defaults::merge(&mut d, &saved);
+            // v4: новое стекло «Окно» — скругление 18 px и прозрачнее
+            if d["schema"].as_i64().unwrap_or(1) < 4 {
+                if d["glass"]["preset"] == "window" { let mut g = defaults::presets()["window"].clone(); g.as_object_mut().unwrap().remove("name"); g["preset"] = json!("window"); d["glass"] = g; }
+                d["schema"] = json!(4);
+            }
+            // v5: новый вид музыки — обложка и полоски вместо винила
+            if d["schema"].as_i64().unwrap_or(1) < 5 {
+                if let Some(ws) = d["widgets"].as_array_mut() { for w in ws.iter_mut() { if w["type"] == "music" { w["opts"]["style"] = json!("cover"); } } }
+                d["schema"] = json!(5);
+            }
+            // v6: убираем дублирующие большие часы, стекло «Apple» (тонкий край), таймеры вместо «Фокус/Перерыв»
+            if d["schema"].as_i64().unwrap_or(1) < 6 {
+                if let Some(ws) = d["widgets"].as_array_mut() {
+                    ws.retain(|w| !(w["type"] == "clock" && w["opts"]["bare"] == json!(true)));
+                    for w in ws.iter_mut() {
+                        if w["type"] == "pomodoro" && w["opts"]["timers"].is_null() {
+                            let f = w["opts"]["focus"].as_i64().unwrap_or(25); let b = w["opts"]["brk"].as_i64().unwrap_or(5);
+                            w["opts"]["timers"] = json!([{ "id": defaults::uid("t"), "name": "Таймер 1", "min": f }, { "id": defaults::uid("t"), "name": "Таймер 2", "min": b }]);
+                        }
+                    }
+                }
+                if d["glass"]["preset"] == "window" { let mut g = defaults::presets()["apple"].clone(); g.as_object_mut().unwrap().remove("name"); g["preset"] = json!("apple"); d["glass"] = g; }
+                d["schema"] = json!(6);
+            }
+            (d, false)
+        }
+        None => (d, true),
+    }
+}
+fn cfg_get(app: &AppHandle) -> Value { st(app).cfg.lock().unwrap().clone() }
+fn broadcast_cfg(app: &AppHandle) { let _ = app.emit("config", cfg_get(app)); }
+
+/* ---------------- Обои ---------------- */
+const BUILTINS: &[&str] = &["forest", "bokeh", "aurora", "sunset", "ocean", "graphite"];
+fn wall_state(app: &AppHandle) -> Value {
+    let s = st(app);
+    let url = s.wall.lock().unwrap().0.clone();
+    let mode = s.cfg.lock().unwrap()["wallpaper"]["mode"].clone();
+    let builtins: Vec<Value> = BUILTINS.iter().map(|n| json!({ "name": n, "path": format!("builtin:{n}.jpg"), "url": format!("../assets/wallpapers/{n}.jpg") })).collect();
+    json!({ "url": url, "display": display_logical(app), "builtins": builtins, "mode": mode })
+}
+fn refresh_wall(app: &AppHandle) {
+    let s = st(app);
+    let (mode, file) = { let c = s.cfg.lock().unwrap(); (c["wallpaper"]["mode"].as_str().unwrap_or("system").to_string(), c["wallpaper"]["file"].as_str().map(PathBuf::from)) };
+    let dir = s.data.join("wall");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut url = String::new();
+    if mode == "file" { if let Some(f) = file.filter(|f| f.exists()) { url = format!("{}?v={}", asset_url(&f), mtime(&f)); } }
+    if url.is_empty() {
+        let sys = PathBuf::from(std::env::var("APPDATA").unwrap_or_default()).join("Microsoft\\Windows\\Themes\\TranscodedWallpaper");
+        if sys.exists() {
+            let mt = mtime(&sys);
+            let dst = dir.join("system.jpg");
+            let prev = s.wall.lock().unwrap().1;
+            if mt != prev || !dst.exists() { let _ = std::fs::copy(&sys, &dst); s.wall.lock().unwrap().1 = mt; }
+            url = format!("{}?v={}", asset_url(&dst), mt);
+        }
+    }
+    if url.is_empty() { url = "../assets/wallpapers/forest.jpg".into(); }
+    let changed = { let mut w = s.wall.lock().unwrap(); if w.0 != url { w.0 = url; true } else { false } };
+    if changed { let _ = app.emit("wallpaper", wall_state(app)); }
+}
+fn set_wall_bytes(app: &AppHandle, bytes: &[u8], ext: &str) {
+    let s = st(app);
+    let dir = s.data.join("wall");
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(rd) = std::fs::read_dir(&dir) { for e in rd.flatten() { if e.file_name().to_string_lossy().starts_with("custom-") { let _ = std::fs::remove_file(e.path()); } } }
+    let dst = dir.join(format!("custom-{}.{}", now_ms(), ext));
+    if std::fs::write(&dst, bytes).is_err() { return; }
+    { let mut c = s.cfg.lock().unwrap(); c["wallpaper"] = json!({ "mode": "file", "file": dst.to_string_lossy() }); }
+    save(&s);
+    win::set_wallpaper(&dst);
+    refresh_wall(app);
+    broadcast_cfg(app);
+}
+fn set_wall_path(app: &AppHandle, file: &str) {
+    if let Some(name) = file.strip_prefix("builtin:") {
+        let key = format!("assets/wallpapers/{name}");
+        let asset = app.asset_resolver().get(key.clone()).or_else(|| app.asset_resolver().get(format!("/{key}")));
+        if let Some(a) = asset { set_wall_bytes(app, &a.bytes, "jpg"); }
+        return;
+    }
+    let p = PathBuf::from(file);
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "jpg".into());
+    if let Ok(b) = std::fs::read(&p) { set_wall_bytes(app, &b, &ext); }
+}
+
+/* ---------------- Окна ---------------- */
+fn emit_pos(app: &AppHandle, w: &WebviewWindow) {
+    if let Ok(p) = w.outer_position() {
+        let sc = w.scale_factor().unwrap_or(1.0);
+        st(app).geo.lock().unwrap().insert(w.label().to_string(), (p.x, p.y, sc));
+        let _ = app.emit_to(w.label(), "win:pos", json!({ "x": p.x as f64 / sc, "y": p.y as f64 / sc }));
+    }
+}
+fn hwnd_of(w: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> { w.hwnd().ok().map(|h| win::hwnd_from(h.0 as isize)) }
+fn pin(w: &WebviewWindow) { if let Some(h) = hwnd_of(w) { win::pin_to_desktop(h); } }
+
+fn place_desktop(app: &AppHandle, w: &WebviewWindow) {
+    let m = mon(app);
+    let _ = w.set_position(PhysicalPosition::new(m.x, m.y));
+    let _ = w.set_size(PhysicalSize::new(m.w as u32, (m.h - 1).max(100) as u32)); // на 1px меньше экрана — чтобы Windows не прятал панель задач
+    emit_pos(app, w);
+}
+
+fn create_desktop(app: &AppHandle) {
+    if app.get_webview_window("desktop").is_some() { return; }
+    let w = match WebviewWindowBuilder::new(app, "desktop", WebviewUrl::App("renderer/desktop.html".into()))
+        .title("GlassDesk").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
+        .resizable(false).focused(false).visible(false).disable_drag_drop_handler().build() { Ok(w) => w, Err(_) => return };
+    place_desktop(app, &w);
+    let _ = w.set_ignore_cursor_events(true);
+    let _ = w.show();
+    pin(&w);
+    let a = app.clone();
+    let w2 = w.clone();
+    w.on_window_event(move |e| match e {
+        WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => emit_pos(&a, &w2),
+        WindowEvent::Focused(false) => { if !st(&a).edit.load(SeqCst) { pin(&w2); } }
+        _ => {}
+    });
+}
+
+fn dock_geom(app: &AppHandle) -> (i32, i32, u32, u32) {
+    let s = st(app);
+    let m = mon(app);
+    let (size, mag) = { let c = s.cfg.lock().unwrap(); (c["dock"]["size"].as_f64().unwrap_or(54.0), c["dock"]["magnify"].as_f64().unwrap_or(1.6)) };
+    let h = ((size * mag.max(1.0) + 74.0) * m.scale).ceil() as i32;
+    let bottom = if s.taskbar_hidden.load(SeqCst) { m.y + m.h } else { let (_, wy, _, wh) = win::work_area(); wy + wh };
+    (m.x, bottom - h, m.w as u32, h as u32)
+}
+
+fn sync_dock(app: &AppHandle) {
+    let s = st(app);
+    let enabled = s.cfg.lock().unwrap()["dock"]["enabled"].as_bool().unwrap_or(true);
+    let existing = app.get_webview_window("dock");
+    if !enabled { if let Some(w) = existing { let _ = w.destroy(); } return; }
+    if s.library.load(SeqCst) { return; }
+    let (x, y, w, h) = dock_geom(app);
+    if let Some(win) = existing {
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+        let _ = win.set_size(PhysicalSize::new(w, h));
+        emit_pos(app, &win);
+        return;
+    }
+    let Ok(win) = WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("renderer/dock.html".into()))
+        .title("GlassDesk Dock").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
+        .resizable(false).focused(false).visible(false).always_on_top(true).disable_drag_drop_handler().build() else { return };
+    let _ = win.set_position(PhysicalPosition::new(x, y));
+    let _ = win.set_size(PhysicalSize::new(w, h));
+    let _ = win.set_ignore_cursor_events(true);
+    if s.fg.lock().unwrap().as_str() != "full" { let _ = win.show(); }
+    emit_pos(app, &win);
+    let a = app.clone();
+    let w2 = win.clone();
+    win.on_window_event(move |e| match e {
+        WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => emit_pos(&a, &w2),
+        WindowEvent::Focused(false) => { if st(&a).library.load(SeqCst) { let _ = a.emit_to("dock", "library", false); } }
+        _ => {}
+    });
+}
+
+fn open_library(app: &AppHandle) {
+    let s = st(app);
+    if !s.cfg.lock().unwrap()["dock"]["enabled"].as_bool().unwrap_or(true) {
+        s.cfg.lock().unwrap()["dock"]["enabled"] = json!(true);
+        save(&s); sync_dock(app);
+        let a = app.clone();
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(900)); open_library(&a); });
+        return;
+    }
+    let Some(w) = app.get_webview_window("dock") else { return };
+    if s.library.swap(true, SeqCst) { return; }
+    let m = mon(app);
+    let _ = w.show();
+    let _ = w.set_position(PhysicalPosition::new(m.x, m.y));
+    let _ = w.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+    let _ = w.set_ignore_cursor_events(false);
+    let _ = w.set_focus();
+    emit_pos(app, &w);
+    let _ = app.emit_to("dock", "library", true);
+    scan_apps(app, false);
+}
+fn library_closed(app: &AppHandle) {
+    let s = st(app);
+    s.library.store(false, SeqCst);
+    s.inside.lock().unwrap().insert("dock".into(), true); // поток подсказок сам выключит, если мышь не над доком
+    sync_dock(app);
+    if s.fg.lock().unwrap().as_str() == "full" { if let Some(w) = app.get_webview_window("dock") { let _ = w.hide(); } }
+}
+
+fn set_edit_mode(app: &AppHandle, v: bool) {
+    let s = st(app);
+    s.edit.store(v, SeqCst);
+    if let Some(w) = app.get_webview_window("desktop") {
+        if v {
+            if s.hidden.swap(false, SeqCst) { let _ = w.show(); }
+            let _ = w.set_always_on_top(true);
+            let _ = w.set_ignore_cursor_events(false);
+            let _ = w.set_focus();
+        } else {
+            let _ = w.set_always_on_top(false);
+            let _ = w.set_ignore_cursor_events(true);
+            s.inside.lock().unwrap().insert("desktop".into(), false);
+            pin(&w);
+        }
+    }
+    let _ = app.emit("edit", v);
+    update_tray(app);
+}
+
+fn set_widgets_hidden(app: &AppHandle, v: bool) {
+    st(app).hidden.store(v, SeqCst);
+    if let Some(w) = app.get_webview_window("desktop") { if v { let _ = w.hide(); } else { let _ = w.show(); pin(&w); } }
+    update_tray(app);
+}
+
+fn open_settings(app: &AppHandle, section: Option<String>) {
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus();
+        if let Some(sec) = section { let _ = app.emit_to("settings", "settings:section", sec); }
+        return;
+    }
+    if st(app).edit.load(SeqCst) { set_edit_mode(app, false); }
+    let sec = section.unwrap_or_default();
+    let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("renderer/settings.html".into()))
+        .title("GlassDesk — Настройки").decorations(false).inner_size(1000.0, 700.0).min_inner_size(840.0, 560.0)
+        .center().resizable(true).background_color(tauri::window::Color(20, 20, 26, 255))
+        .initialization_script(format!("window.__GD_SECTION = {};", serde_json::to_string(&sec).unwrap_or("\"\"".into())))
+        .disable_drag_drop_handler().build()
+        .map(|w| {
+            let a = app.clone();
+            let w2 = w.clone();
+            w.on_window_event(move |e| if let WindowEvent::Moved(_) = e { emit_pos(&a, &w2) });
+        });
+}
+
+/* ---------------- Трей ---------------- */
+fn update_tray(app: &AppHandle) {
+    let s = st(app);
+    let Some(tray) = app.tray_by_id("main") else { return };
+    let upd = s.update.lock().unwrap().clone();
+    let upd_label = if upd["status"] == "available" { format!("Обновить до {}", upd["version"].as_str().unwrap_or("")) } else { "Проверить обновления".into() };
+    let edit_label = if s.edit.load(SeqCst) { "Готово (выйти из правки)" } else { "Изменить рабочий стол" };
+    let hide_label = if s.hidden.load(SeqCst) { "Показать виджеты" } else { "Скрыть виджеты" };
+    let items: Vec<(String, String)> = vec![
+        ("tray:settings".into(), "Настройки GlassDesk".into()), ("tray:lib".into(), "Библиотека приложений".into()),
+        ("tray:update".into(), upd_label), ("tray:edit".into(), edit_label.into()), ("tray:hide".into(), hide_label.into()),
+    ];
+    if let Ok(menu) = Menu::new(app) {
+        for (id, label) in items { if let Ok(i) = MenuItem::with_id(app, id, label, true, None::<&str>) { let _ = menu.append(&i); } }
+        if let Ok(sep) = PredefinedMenuItem::separator(app) { let _ = menu.append(&sep); }
+        if let Ok(q) = MenuItem::with_id(app, "tray:quit", "Выход", true, None::<&str>) { let _ = menu.append(&q); }
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+/* ---------------- Запуск программ ---------------- */
+fn launch_app_value(a: &Value) {
+    let launch = a["launch"].as_str().unwrap_or("");
+    if a["kind"] == "uwp" { win::spawn_detached("explorer.exe", &[format!("shell:AppsFolder\\{launch}")]); }
+    else if !launch.is_empty() { win::shell_open(launch); }
+}
+fn launch_item(app: &AppHandle, it: &Value) {
+    match it["builtin"].as_str() {
+        Some("settings") => return open_settings(app, None),
+        Some("library") => return open_library(app),
+        Some("files") => return win::spawn_detached("explorer.exe", &[]),
+        Some("trash") => return win::spawn_detached("explorer.exe", &["shell:RecycleBinFolder".into()]),
+        _ => {}
+    }
+    if it["kind"] == "uwp" { return launch_app_value(it); }
+    let Some(p) = it["path"].as_str() else { return };
+    let args: Vec<String> = it["args"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    if !args.is_empty() { win::spawn_detached(p, &args); } else { win::shell_open(p); }
+}
+
+fn icon_for(s: &St, id: &str, src: &str, idx: i32) -> Option<String> {
+    let dir = s.data.join("icons");
+    let _ = std::fs::create_dir_all(&dir);
+    let out = dir.join(format!("{id}.png"));
+    if win::extract_icon_png(src, idx, &out) { Some(format!("{}?v={}", asset_url(&out), now_ms())) } else { None }
+}
+
+fn add_dock_paths(app: &AppHandle, paths: Vec<String>) {
+    let s = st(app);
+    win::com_init();
+    for p in paths {
+        let pb = PathBuf::from(&p);
+        let name = pb.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+        let id = defaults::uid("a");
+        let (mut src, mut idx) = (p.clone(), 0);
+        if p.to_lowercase().ends_with(".lnk") {
+            if let Some((t, i, ix)) = win::read_lnk(&p) { if !i.is_empty() { src = i; idx = ix; } else if !t.is_empty() { src = t; } }
+        }
+        let icon = icon_for(&s, &id, &src, idx);
+        let item = json!({ "id": id, "name": name, "path": p, "args": null, "icon": icon });
+        let mut c = s.cfg.lock().unwrap();
+        let items = c["dock"]["items"].as_array_mut().unwrap();
+        let at = items.iter().position(|x| x["builtin"] == "settings").unwrap_or(items.len());
+        items.insert(at, item);
+    }
+    save(&s);
+    broadcast_cfg(app);
+}
+
+fn ensure_dock_icons(app: &AppHandle) {
+    let s = st(app);
+    let todo: Vec<(usize, String, String)> = {
+        let c = s.cfg.lock().unwrap();
+        c["dock"]["items"].as_array().map(|a| a.iter().enumerate().filter(|(_, it)| it["builtin"].is_null() && it["icon"].is_null() && it["path"].is_string() && it["noIcon"].is_null())
+            .map(|(i, it)| (i, it["id"].as_str().unwrap_or("x").to_string(), it["path"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default()
+    };
+    if todo.is_empty() { return; }
+    for (i, id, path) in todo {
+        let icon = icon_for(&s, &id, &path, 0);
+        let mut c = s.cfg.lock().unwrap();
+        if let Some(it) = c["dock"]["items"].get_mut(i) { if it["id"] == json!(id) { if let Some(ic) = icon { it["icon"] = json!(ic); } else { it["noIcon"] = json!(true); } } }
+    }
+    save(&s);
+    broadcast_cfg(app);
+}
+
+/* ---------------- Библиотека приложений ---------------- */
+fn apps_for_js(s: &St) -> Value {
+    let list = s.apps.lock().unwrap().clone();
+    Value::Array(list.into_iter().map(|mut a| {
+        let icon = a["iconFile"].as_str().map(|f| asset_url(Path::new(f)));
+        a["icon"] = json!(icon);
+        a
+    }).collect())
+}
+fn scan_apps(app: &AppHandle, force: bool) {
+    let s = st(app);
+    let fresh = s.apps_at.lock().unwrap().map(|t| t.elapsed() < Duration::from_secs(300)).unwrap_or(false);
+    if (fresh && !force) || s.apps_busy.swap(true, SeqCst) { if fresh { let _ = app.emit_to("dock", "apps", apps_for_js(&s)); } return; }
+    let a = app.clone();
+    std::thread::spawn(move || {
+        let s = st(&a);
+        let old = s.apps.lock().unwrap().clone();
+        let list = apps::scan(&old);
+        *s.apps.lock().unwrap() = list;
+        *s.apps_at.lock().unwrap() = Some(Instant::now());
+        let _ = a.emit_to("dock", "apps", apps_for_js(&s));
+        // иконки — по одной, без спешки
+        let dir = s.data.join("appicons");
+        let _ = std::fs::create_dir_all(&dir);
+        let n = s.apps.lock().unwrap().len();
+        let mut done = 0;
+        for i in 0..n {
+            let item = s.apps.lock().unwrap().get(i).cloned();
+            let Some(item) = item else { break };
+            if item["kind"] != "file" || item["iconFile"].is_string() { continue; }
+            let id = item["id"].as_str().unwrap_or("x").to_string();
+            let out = dir.join(format!("{id}.png"));
+            let ok = win::extract_icon_png(item["iconSrc"].as_str().unwrap_or(""), item["iconIndex"].as_i64().unwrap_or(0) as i32, &out);
+            if ok { if let Some(it) = s.apps.lock().unwrap().get_mut(i) { it["iconFile"] = json!(out.to_string_lossy()); } }
+            done += 1;
+            if done % 12 == 0 { let _ = a.emit_to("dock", "apps", apps_for_js(&s)); }
+        }
+        let _ = std::fs::write(s.data.join("apps.json"), serde_json::to_string(&*s.apps.lock().unwrap()).unwrap_or_default());
+        let _ = a.emit_to("dock", "apps", apps_for_js(&s));
+        s.apps_busy.store(false, SeqCst);
+    });
+}
+
+/* ---------------- Свободное место для нового виджета ---------------- */
+fn free_spot(app: &AppHandle, size: &str) -> (i64, i64) {
+    let (wx, wy, ww, wh) = work_area_logical(app);
+    let (cw, ch) = defaults::size_of(size);
+    let rects: Vec<(i64, i64, i64, i64)> = st(app).cfg.lock().unwrap()["widgets"].as_array().map(|a| a.iter().map(|w| {
+        let (a2, b2) = defaults::size_of(w["size"].as_str().unwrap_or("small"));
+        (w["x"].as_i64().unwrap_or(0), w["y"].as_i64().unwrap_or(0), a2, b2)
+    }).collect()).unwrap_or_default();
+    let hit = |x: i64, y: i64| rects.iter().any(|r| x < r.0 + r.2 + 12 && x + cw + 12 > r.0 && y < r.1 + r.3 + 12 && y + ch + 12 > r.1);
+    let mut y = wy + 48;
+    while y + ch < wy + wh - 120 {
+        let mut x = wx + 48;
+        while x + cw < wx + ww - 48 { if !hit(x, y) { return (x, y); } x += 24; }
+        y += 24;
+    }
+    (wx + ww / 2 - cw / 2, wy + wh / 2 - ch / 2)
+}
+
+fn widget_mut<F: FnOnce(&mut Value)>(app: &AppHandle, id: &str, f: F) {
+    let s = st(app);
+    {
+        let mut c = s.cfg.lock().unwrap();
+        if let Some(w) = c["widgets"].as_array_mut().and_then(|a| a.iter_mut().find(|w| w["id"] == json!(id))) { f(w); }
+    }
+    save(&s);
+    broadcast_cfg(app);
+}
+
+fn add_photos(app: &AppHandle, id: &str, paths: Vec<String>) {
+    let s = st(app);
+    let dir = s.data.join("photos");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut urls = vec![];
+    for (k, p) in paths.iter().enumerate() {
+        let pb = PathBuf::from(p);
+        let ext = pb.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "jpg".into());
+        let dst = dir.join(format!("{id}-{}-{k}.{ext}", now_ms()));
+        if std::fs::copy(&pb, &dst).is_ok() { urls.push(json!(asset_url(&dst))); }
+    }
+    widget_mut(app, id, |w| {
+        let mut files = w["opts"]["files"].as_array().cloned().unwrap_or_default();
+        files.extend(urls);
+        if !w["opts"].is_object() { w["opts"] = json!({}); }
+        w["opts"]["files"] = Value::Array(files);
+    });
+}
+
+/* ---------------- Обновления (качаем новый .exe ~10 МБ) ---------------- */
+fn cmp_ver(a: &str, b: &str) -> i32 {
+    let pa: Vec<i64> = a.split('.').map(|x| x.parse().unwrap_or(0)).collect();
+    let pb: Vec<i64> = b.split('.').map(|x| x.parse().unwrap_or(0)).collect();
+    for i in 0..3 { let d = pa.get(i).unwrap_or(&0) - pb.get(i).unwrap_or(&0); if d != 0 { return d.signum() as i32; } }
+    0
+}
+fn repo(app: &AppHandle) -> String { st(app).cfg.lock().unwrap()["system"]["updateRepo"].as_str().unwrap_or("DrowWithSkadi/GlassDesk").to_string() }
+fn raw_url(app: &AppHandle, f: &str) -> String { format!("https://raw.githubusercontent.com/{}/main/{}", repo(app), f) }
+fn curl(args: &[&str]) -> Option<Vec<u8>> {
+    use std::os::windows::process::CommandExt;
+    let o = std::process::Command::new("curl.exe").args(args).creation_flags(win::NO_WINDOW).output().ok()?;
+    if o.status.success() { Some(o.stdout) } else { None }
+}
+fn set_update(app: &AppHandle, v: Value) {
+    let mut v = v;
+    v["current"] = json!(VERSION);
+    *st(app).update.lock().unwrap() = v.clone();
+    let _ = app.emit("update", v);
+    update_tray(app);
+}
+fn update_check(app: &AppHandle, silent: bool) -> Value {
+    if !silent { set_update(app, json!({ "status": "checking" })); }
+    let url = format!("{}?t={}", raw_url(app, "update.json"), now_ms());
+    let res = curl(&["-fsSL", "--max-time", "20", &url]).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let st_v = match res {
+        Some(m) => {
+            let ver = m["version"].as_str().unwrap_or("0").to_string();
+            *st(app).manifest.lock().unwrap() = Some(m.clone());
+            if cmp_ver(&ver, VERSION) > 0 && m["exe"].is_string() { json!({ "status": "available", "version": ver, "notes": m["notes"] }) }
+            else { json!({ "status": "latest" }) }
+        }
+        None => json!({ "status": if silent { "idle" } else { "offline" } }),
+    };
+    set_update(app, st_v.clone());
+    st(app).update.lock().unwrap().clone()
+}
+fn update_download(app: &AppHandle) -> Value {
+    let Some(m) = st(app).manifest.lock().unwrap().clone() else { return st(app).update.lock().unwrap().clone() };
+    let ver = m["version"].as_str().unwrap_or("").to_string();
+    set_update(app, json!({ "status": "downloading", "version": ver }));
+    let exe = std::env::current_exe().unwrap_or_default();
+    let tmp = exe.with_extension("exe.new");
+    let file = m["exe"].as_str().unwrap_or("GlassDesk.exe");
+    let url = if file.starts_with("http") { file.to_string() } else { raw_url(app, file) };
+    let tmp_s = tmp.to_string_lossy().to_string();
+    let ok = curl(&["-fsSL", "--max-time", "300", "-o", &tmp_s, &url]).is_some();
+    let good = ok && match m["sha256"].as_str() {
+        Some(h) => { use sha2::{Digest, Sha256}; std::fs::read(&tmp).map(|b| format!("{:x}", Sha256::digest(&b)) == h).unwrap_or(false) }
+        None => true,
+    };
+    if good { set_update(app, json!({ "status": "ready", "version": ver })); }
+    else { let _ = std::fs::remove_file(&tmp); set_update(app, json!({ "status": "error", "error": "не удалось скачать, попробуй ещё раз" })); }
+    st(app).update.lock().unwrap().clone()
+}
+fn update_apply(app: &AppHandle) {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let tmp = exe.with_extension("exe.new");
+    let script = format!("ping 127.0.0.1 -n 3 >nul & move /y \"{}\" \"{}\" >nul & start \"\" \"{}\" --updated", tmp.display(), exe.display(), exe.display());
+    run_cmd_later(&script);
+    quit(app);
+}
+fn run_cmd_later(script: &str) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("cmd.exe").raw_arg(format!("/d /s /c \"{script}\"")).creation_flags(win::NO_WINDOW | 0x0000_0008).spawn();
+}
+
+fn quit(app: &AppHandle) {
+    let s = st(app);
+    s.quitting.store(true, SeqCst);
+    s.audio_quit.store(true, SeqCst);
+    save(&s);
+    if s.taskbar_hidden.load(SeqCst) { win::taskbar(true); }
+    app.exit(0);
+}
+
+/* ---------------- Применить настройки ---------------- */
+fn apply_all(app: &AppHandle) {
+    let s = st(app);
+    sync_dock(app);
+    let (hide_tb, autostart) = { let c = s.cfg.lock().unwrap(); (c["system"]["hideTaskbar"].as_bool().unwrap_or(false), c["system"]["autostart"].as_bool().unwrap_or(true)) };
+    if hide_tb != s.taskbar_hidden.load(SeqCst) {
+        s.taskbar_hidden.store(hide_tb, SeqCst);
+        win::taskbar(!hide_tb);
+        let a = app.clone();
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); sync_dock(&a); });
+    }
+    if let Ok(exe) = std::env::current_exe() { win::set_autostart(autostart, &exe); }
+}
+
+/* ================= Команды для JS ================= */
+#[tauri::command]
+fn get_state(app: AppHandle, window: WebviewWindow) -> Value {
+    let s = st(&app);
+    let pos = window.outer_position().map(|p| { let sc = window.scale_factor().unwrap_or(1.0); json!({ "x": p.x as f64 / sc, "y": p.y as f64 / sc }) }).unwrap_or(json!({ "x": 0, "y": 0 }));
+    let installed = std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false);
+    json!({ "config": cfg_get(&app), "wallpaper": wall_state(&app), "winPos": pos, "editMode": s.edit.load(SeqCst),
+            "sizes": defaults::sizes(), "types": defaults::types(), "presets": defaults::presets(), "version": VERSION, "installed": installed })
+}
+#[tauri::command]
+async fn config_set(app: AppHandle, patch: Value) -> Value {
+    let s = st(&app);
+    { let mut c = s.cfg.lock().unwrap(); defaults::merge(&mut c, &patch); }
+    save(&s);
+    apply_all(&app);
+    broadcast_cfg(&app);
+    cfg_get(&app)
+}
+#[tauri::command]
+fn widget_add(app: AppHandle, kind: String, size: String, opts: Option<Value>) -> String {
+    let types = defaults::types();
+    let Some(t) = types.get(&kind) else { return String::new() };
+    let sizes: Vec<String> = t["sizes"].as_array().unwrap().iter().filter_map(|x| x.as_str().map(String::from)).collect();
+    let size = if sizes.contains(&size) { size } else { sizes[0].clone() };
+    let (x, y) = free_spot(&app, &size);
+    let mut opts = opts.unwrap_or(json!({}));
+    if kind == "countdown" && opts["events"].is_null() { opts = json!({ "events": [{ "id": defaults::uid("c"), "title": "Новый год", "date": "2027-01-01T00:00" }], "style": "flip" }); }
+    if kind == "pomodoro" && opts["timers"].is_null() { opts = json!({ "timers": [{ "id": defaults::uid("t"), "name": "Таймер 1", "min": 25 }, { "id": defaults::uid("t"), "name": "Таймер 2", "min": 5 }] }); }
+    if kind == "notes" && opts["notes"].is_null() { opts = json!({ "notes": [{ "id": defaults::uid("n"), "title": "", "text": "", "updated": 0 }], "cur": 0 }); }
+    if kind == "text" && opts["text"].is_null() { opts = json!({ "text": "peace\nof mind" }); }
+    if kind == "music" && opts["style"].is_null() { opts["style"] = json!("cover"); }
+    let id = defaults::uid("w");
+    let s = st(&app);
+    s.cfg.lock().unwrap()["widgets"].as_array_mut().unwrap().push(json!({ "id": id, "type": kind, "size": size, "x": x, "y": y, "opts": opts }));
+    save(&s);
+    broadcast_cfg(&app);
+    id
+}
+#[tauri::command]
+fn widget_update(app: AppHandle, id: String, patch: Value) { widget_mut(&app, &id, |w| defaults::merge(w, &patch)); }
+#[tauri::command]
+fn widget_remove(app: AppHandle, id: String) {
+    let s = st(&app);
+    s.cfg.lock().unwrap()["widgets"].as_array_mut().unwrap().retain(|w| w["id"] != json!(id));
+    save(&s);
+    broadcast_cfg(&app);
+}
+#[tauri::command]
+fn widget_photo(app: AppHandle, id: String) {
+    let a = app.clone();
+    app.dialog().file().set_title("Выбери фото (можно несколько)").add_filter("Изображения", &["jpg", "jpeg", "png", "webp", "gif", "bmp"]).pick_files(move |files| {
+        if let Some(files) = files {
+            let paths: Vec<String> = files.into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().to_string()).collect();
+            add_photos(&a, &id, paths);
+        }
+    });
+}
+#[tauri::command]
+fn photos_add(app: AppHandle, id: String, paths: Vec<String>) { add_photos(&app, &id, paths); }
+#[tauri::command]
+fn photos_clear(app: AppHandle, id: String) { widget_mut(&app, &id, |w| { w["opts"]["files"] = json!([]); }); }
+#[tauri::command]
+fn set_edit_mode_cmd(app: AppHandle, v: bool) { set_edit_mode(&app, v); }
+#[tauri::command]
+async fn open_settings_cmd(app: AppHandle, section: Option<String>) { open_settings(&app, section); }
+#[tauri::command]
+fn win_close(window: WebviewWindow) { let _ = window.close(); }
+#[tauri::command]
+fn win_min(window: WebviewWindow) { let _ = window.minimize(); }
+#[tauri::command]
+fn win_max(window: WebviewWindow) { if window.is_maximized().unwrap_or(false) { let _ = window.unmaximize(); } else { let _ = window.maximize(); } }
+#[tauri::command]
+fn app_quit(app: AppHandle) { quit(&app); }
+#[tauri::command]
+fn media_ctl(app: AppHandle, action: String) { if let Some(tx) = st(&app).media_tx.lock().unwrap().as_ref() { let _ = tx.send(action); } }
+#[tauri::command]
+fn set_hit_rects(app: AppHandle, window: WebviewWindow, rects: Vec<Rect>) { st(&app).hits.lock().unwrap().insert(window.label().to_string(), rects); }
+#[tauri::command]
+async fn dock_launch(app: AppHandle, id: String) {
+    let s = st(&app);
+    let it = { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(id)).cloned()) };
+    if let Some(it) = it { launch_item(&app, &it); } else if id == "trash" { launch_item(&app, &json!({ "builtin": "trash" })); }
+}
+#[tauri::command]
+fn dock_context(app: AppHandle, window: WebviewWindow, id: Option<String>) {
+    let s = st(&app);
+    let it = id.as_ref().and_then(|id| { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(id)).cloned()) });
+    let Ok(menu) = Menu::new(&app) else { return };
+    let add = |mid: String, label: &str| { if let Ok(i) = MenuItem::with_id(&app, mid, label, true, None::<&str>) { let _ = menu.append(&i); } };
+    if let Some(it) = &it {
+        let iid = it["id"].as_str().unwrap_or("");
+        add(format!("dctx:open:{iid}"), "Открыть");
+        if it["path"].as_str().map(|p| p.len() > 2 && &p[1..2] == ":").unwrap_or(false) { add(format!("dctx:folder:{iid}"), "Показать в папке"); }
+        if it["builtin"].is_null() || it["builtin"] == "wsettings" { add(format!("dctx:icon:{iid}"), "Сменить иконку…"); }
+        if it["builtin"] != "settings" { add(format!("dctx:remove:{iid}"), "Убрать из дока"); }
+    }
+    add("dctx:lib:".into(), "Библиотека приложений");
+    add("dctx:add:".into(), "Добавить приложение…");
+    add("dctx:settings:".into(), "Настройки дока");
+    let _ = window.popup_menu(&menu);
+}
+#[tauri::command]
+fn dock_add(app: AppHandle, paths: Vec<String>) { std::thread::spawn(move || add_dock_paths(&app, paths)); }
+#[tauri::command]
+fn dock_pick(app: AppHandle) { pick_dock_apps(&app); }
+fn pick_dock_apps(app: &AppHandle) {
+    let a = app.clone();
+    app.dialog().file().set_title("Добавить приложение в док").add_filter("Программы и ярлыки", &["exe", "lnk", "url", "bat", "cmd"]).pick_files(move |files| {
+        if let Some(files) = files {
+            let paths: Vec<String> = files.into_iter().filter_map(|f| f.into_path().ok()).map(|p| p.to_string_lossy().to_string()).collect();
+            let a2 = a.clone();
+            std::thread::spawn(move || add_dock_paths(&a2, paths));
+        }
+    });
+}
+#[tauri::command]
+fn dock_remove(app: AppHandle, id: String) {
+    let s = st(&app);
+    s.cfg.lock().unwrap()["dock"]["items"].as_array_mut().unwrap().retain(|x| x["id"] != json!(id));
+    save(&s); broadcast_cfg(&app);
+}
+#[tauri::command]
+fn dock_move(app: AppHandle, id: String, to: i64) {
+    let s = st(&app);
+    {
+        let mut c = s.cfg.lock().unwrap();
+        let items = c["dock"]["items"].as_array_mut().unwrap();
+        if let Some(from) = items.iter().position(|x| x["id"] == json!(id)) {
+            let it = items.remove(from);
+            let to = to.clamp(0, items.len() as i64) as usize;
+            items.insert(to, it);
+        }
+    }
+    save(&s); broadcast_cfg(&app);
+}
+#[tauri::command]
+async fn library_open(app: AppHandle) { open_library(&app); }
+#[tauri::command]
+fn library_close(app: AppHandle) { let _ = app.emit_to("dock", "library", false); }
+#[tauri::command]
+fn library_closed_cmd(app: AppHandle) { library_closed(&app); }
+#[tauri::command]
+fn apps_list(app: AppHandle) -> Value { scan_apps(&app, false); apps_for_js(&st(&app)) }
+#[tauri::command]
+fn apps_rescan(app: AppHandle) -> Value { scan_apps(&app, true); apps_for_js(&st(&app)) }
+#[tauri::command]
+fn apps_launch(app: AppHandle, id: String) {
+    let a = st(&app).apps.lock().unwrap().iter().find(|x| x["id"] == json!(id)).cloned();
+    if let Some(a) = a { launch_app_value(&a); }
+    let _ = app.emit_to("dock", "library", false);
+}
+#[tauri::command]
+fn apps_context(app: AppHandle, window: WebviewWindow, id: String) {
+    let Ok(menu) = Menu::new(&app) else { return };
+    for (mid, label) in [(format!("actx:open:{id}"), "Открыть"), (format!("actx:dock:{id}"), "Добавить в док"), (format!("actx:folder:{id}"), "Показать в папке")] {
+        if let Ok(i) = MenuItem::with_id(&app, mid, label, true, None::<&str>) { let _ = menu.append(&i); }
+    }
+    let _ = window.popup_menu(&menu);
+}
+#[tauri::command]
+fn launch_app(app_v: Value) { launch_app_value(&app_v); }
+#[tauri::command]
+fn wall_file(app: AppHandle, file: Option<String>) {
+    match file {
+        Some(f) => { std::thread::spawn(move || set_wall_path(&app, &f)); }
+        None => {
+            let a = app.clone();
+            app.dialog().file().set_title("Выбери обои").add_filter("Изображения", &["jpg", "jpeg", "png", "webp", "bmp"]).pick_file(move |f| {
+                if let Some(p) = f.and_then(|f| f.into_path().ok()) { let a2 = a.clone(); std::thread::spawn(move || set_wall_path(&a2, &p.to_string_lossy())); }
+            });
+        }
+    }
+}
+#[tauri::command]
+fn wall_system(app: AppHandle) {
+    let s = st(&app);
+    s.cfg.lock().unwrap()["wallpaper"] = json!({ "mode": "system", "file": null });
+    s.wall.lock().unwrap().1 = 0;
+    save(&s);
+    refresh_wall(&app);
+    broadcast_cfg(&app);
+}
+#[tauri::command]
+fn wall_fit(app: AppHandle) {
+    let s = st(&app);
+    let (mode, file) = { let c = s.cfg.lock().unwrap(); (c["wallpaper"]["mode"].as_str().unwrap_or("").to_string(), c["wallpaper"]["file"].as_str().map(String::from)) };
+    let p = if mode == "file" { file.map(PathBuf::from) } else { Some(s.data.join("wall").join("system.jpg")) };
+    if let Some(p) = p.filter(|p| p.exists()) {
+        if mode == "file" { win::set_wallpaper(&p); }
+        else { let dst = s.data.join("wall").join(format!("fit-{}.jpg", now_ms())); if std::fs::copy(&p, &dst).is_ok() { win::set_wallpaper(&dst); } }
+    }
+    refresh_wall(&app);
+}
+#[tauri::command]
+async fn reset_all(app: AppHandle) {
+    let s = st(&app);
+    *s.cfg.lock().unwrap() = defaults::default_config(work_area_logical(&app));
+    save(&s);
+    set_edit_mode(&app, false);
+    apply_all(&app);
+    broadcast_cfg(&app);
+    refresh_wall(&app);
+    let a = app.clone();
+    std::thread::spawn(move || ensure_dock_icons(&a));
+}
+#[tauri::command]
+fn uninstall(app: AppHandle) {
+    let s = st(&app);
+    if let Ok(exe) = std::env::current_exe() { win::set_autostart(false, &exe); }
+    let _ = std::fs::remove_file(start_menu_lnk());
+    let _ = std::fs::remove_file(desktop_lnk());
+    if s.taskbar_hidden.load(SeqCst) { win::taskbar(true); }
+    let mut dirs = vec![s.data.clone()];
+    if std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false) { dirs.push(install_dir()); }
+    let cmd = format!("ping 127.0.0.1 -n 4 >nul & {}", dirs.iter().map(|d| format!("rmdir /s /q \"{}\"", d.display())).collect::<Vec<_>>().join(" & "));
+    run_cmd_later(&cmd);
+    s.quitting.store(true, SeqCst);
+    app.exit(0);
+}
+#[tauri::command]
+fn update_state(app: AppHandle) -> Value { st(&app).update.lock().unwrap().clone() }
+#[tauri::command]
+async fn update_check_cmd(app: AppHandle) -> Value { update_check(&app, false) }
+#[tauri::command]
+async fn update_download_cmd(app: AppHandle) -> Value { update_download(&app) }
+#[tauri::command]
+fn update_apply_cmd(app: AppHandle) { update_apply(&app); }
+#[tauri::command]
+fn media_seek(app: AppHandle, pos: f64) { if let Some(tx) = st(&app).media_tx.lock().unwrap().as_ref() { let _ = tx.send(format!("seek:{pos}")); } }
+#[tauri::command]
+fn media_focus(app: AppHandle) -> bool {
+    let id = st(&app).last_media.lock().unwrap()["app"].as_str().unwrap_or("").to_string();
+    win::focus_app(&id)
+}
+fn cal_file(app: &AppHandle, id: &str) -> PathBuf {
+    let safe: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    st(app).data.join("calendars").join(format!("{safe}.ics"))
+}
+/// Скачать расписание по ссылке (iCal / .ics / webcal://) и сохранить — потом работает и без интернета
+#[tauri::command]
+async fn cal_fetch(app: AppHandle, id: String, url: String) -> Result<String, String> {
+    let mut u = url.trim().to_string();
+    if let Some(rest) = u.strip_prefix("webcal://") { u = format!("https://{rest}"); }
+    if !u.starts_with("http://") && !u.starts_with("https://") { return Err("Ссылка должна начинаться с https://".into()); }
+    let bytes = curl(&["-fsSL", "--max-time", "30", "-A", "Mozilla/5.0 GlassDesk", &u]).ok_or_else(|| "Не получилось скачать — проверь ссылку и интернет".to_string())?;
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    if !text.contains("BEGIN:VCALENDAR") { return Err("По ссылке не календарь. Нужна ссылка на iCal (.ics)".into()); }
+    let f = cal_file(&app, &id);
+    let _ = std::fs::create_dir_all(f.parent().unwrap());
+    let _ = std::fs::write(&f, &text);
+    Ok(text)
+}
+#[tauri::command]
+fn cal_cached(app: AppHandle, id: String) -> Option<String> { std::fs::read_to_string(cal_file(&app, &id)).ok() }
+#[tauri::command]
+fn cal_remove(app: AppHandle, id: String) { let _ = std::fs::remove_file(cal_file(&app, &id)); }
+
+#[tauri::command]
+fn notify(title: String, body: String) { win::toast(AUMID, &title, &body); }
+#[tauri::command]
+fn open_url(url: String) { if url.starts_with("http") { win::shell_open(&url); } }
+
+/* ---------------- Меню (док, библиотека, трей) ---------------- */
+fn on_menu(app: &AppHandle, id: &str) {
+    let mut parts = id.splitn(3, ':');
+    let (kind, action, arg) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or("").to_string());
+    let s = st(app);
+    match (kind, action) {
+        ("tray", "settings") => open_settings(app, None),
+        ("tray", "lib") => open_library(app),
+        ("tray", "update") => open_settings(app, Some("system".into())),
+        ("tray", "edit") => { let v = !s.edit.load(SeqCst); set_edit_mode(app, v); }
+        ("tray", "hide") => { let v = !s.hidden.load(SeqCst); set_widgets_hidden(app, v); }
+        ("tray", "quit") => quit(app),
+        ("dctx", a) => {
+            let it = { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|x| x.iter().find(|i| i["id"] == json!(arg)).cloned()) };
+            match a {
+                "open" => if let Some(it) = it { launch_item(app, &it); },
+                "folder" => if let Some(p) = it.as_ref().and_then(|i| i["path"].as_str()) { win::show_in_folder(p); },
+                "remove" => { s.cfg.lock().unwrap()["dock"]["items"].as_array_mut().unwrap().retain(|x| x["id"] != json!(arg)); save(&s); broadcast_cfg(app); }
+                "icon" => {
+                    let a2 = app.clone();
+                    app.dialog().file().set_title("Иконка").add_filter("Картинки", &["png", "jpg", "jpeg", "webp", "ico"]).pick_file(move |f| {
+                        let Some(p) = f.and_then(|f| f.into_path().ok()) else { return };
+                        let s = st(&a2);
+                        let dir = s.data.join("icons"); let _ = std::fs::create_dir_all(&dir);
+                        let dst = dir.join(format!("{arg}-custom.{}", p.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or("png".into())));
+                        if std::fs::copy(&p, &dst).is_ok() {
+                            let mut c = s.cfg.lock().unwrap();
+                            if let Some(it) = c["dock"]["items"].as_array_mut().and_then(|x| x.iter_mut().find(|i| i["id"] == json!(arg))) {
+                                it["icon"] = json!(format!("{}?v={}", asset_url(&dst), now_ms()));
+                                if it["builtin"] == "wsettings" { it["builtin"] = Value::Null; }
+                            }
+                            drop(c); save(&s); broadcast_cfg(&a2);
+                        }
+                    });
+                }
+                "lib" => open_library(app),
+                "add" => pick_dock_apps(app),
+                "settings" => open_settings(app, Some("dock".into())),
+                _ => {}
+            }
+        }
+        ("actx", a) => {
+            let item = s.apps.lock().unwrap().iter().find(|x| x["id"] == json!(arg)).cloned();
+            let Some(item) = item else { return };
+            match a {
+                "open" => { launch_app_value(&item); let _ = app.emit_to("dock", "library", false); }
+                "folder" => if item["kind"] == "file" { win::show_in_folder(item["launch"].as_str().unwrap_or("")); },
+                "dock" => {
+                    let icon = item["iconFile"].as_str().map(|f| format!("{}?v=1", asset_url(Path::new(f))));
+                    let it = if item["kind"] == "uwp" { json!({ "id": defaults::uid("a"), "name": item["name"], "kind": "uwp", "launch": item["launch"], "icon": icon }) }
+                             else { json!({ "id": defaults::uid("a"), "name": item["name"], "path": item["launch"], "icon": icon }) };
+                    { let mut c = s.cfg.lock().unwrap(); let items = c["dock"]["items"].as_array_mut().unwrap(); let at = items.iter().position(|x| x["builtin"] == "settings").unwrap_or(items.len()); items.insert(at, it); }
+                    save(&s); broadcast_cfg(app);
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+/* ---------------- Фоновые потоки ---------------- */
+fn start_threads(app: &AppHandle) {
+    // 1) Где мышь: включаем «ловлю» кликов только над виджетами и доком
+    let a = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(35));
+        let s = st(&a);
+        if s.quitting.load(SeqCst) { break; }
+        let (cx, cy) = win::cursor();
+        for label in ["desktop", "dock"] {
+            if (label == "desktop" && (s.edit.load(SeqCst) || s.hidden.load(SeqCst))) || (label == "dock" && s.library.load(SeqCst)) { continue; }
+            let Some((wx, wy, sc)) = s.geo.lock().unwrap().get(label).cloned() else { continue };
+            let rects = s.hits.lock().unwrap().get(label).cloned().unwrap_or_default();
+            let inside = rects.iter().any(|r| {
+                let (x0, y0) = (wx as f64 + r.x * sc, wy as f64 + r.y * sc);
+                (cx as f64) >= x0 && (cx as f64) <= x0 + r.w * sc && (cy as f64) >= y0 && (cy as f64) <= y0 + r.h * sc
+            });
+            let prev = s.inside.lock().unwrap().get(label).cloned().unwrap_or(false);
+            if inside != prev {
+                s.inside.lock().unwrap().insert(label.into(), inside);
+                if let Some(w) = a.get_webview_window(label) { let _ = w.set_ignore_cursor_events(!inside); }
+                let _ = a.emit_to(label, "hit", inside);
+            }
+        }
+    });
+
+    // 2) Активное окно: игра на весь экран — прячем док; окно залезло на док — «умное» скрытие
+    let a = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(1200));
+        let s = st(&a);
+        if s.quitting.load(SeqCst) { break; }
+        if s.library.load(SeqCst) { continue; }
+        let Some(dock) = a.get_webview_window("dock") else { continue };
+        let Some(f) = win::foreground() else { continue };
+        if f.pid == std::process::id() { continue; }
+        let m = mon(&a);
+        let mut state = "none";
+        let desk = matches!(f.class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
+        if !f.iconic && !desk {
+            let (l, t, r, b) = f.rect;
+            let cx = (l + r) / 2;
+            if cx >= m.x && cx <= m.x + m.w {
+                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h { state = "full"; }
+                else {
+                    let (_, dy, _, dh) = dock_geom(&a);
+                    let size = s.cfg.lock().unwrap()["dock"]["size"].as_f64().unwrap_or(54.0);
+                    let panel_top = dy + dh as i32 - ((size + 30.0) * m.scale) as i32;
+                    if b > panel_top && l < m.x + m.w * 3 / 4 && r > m.x + m.w / 4 { state = "overlap"; }
+                }
+            }
+        }
+        let prev = s.fg.lock().unwrap().clone();
+        if prev != state {
+            *s.fg.lock().unwrap() = state.to_string();
+            if state == "full" { let _ = dock.hide(); }
+            else if prev == "full" { let _ = dock.show(); let _ = dock.set_always_on_top(true); }
+            let _ = a.emit_to("dock", "dock:smart", state == "overlap");
+        }
+    });
+
+    // 3) Музыка: опрос раз в 2.5 с, только если есть виджет «Сейчас играет»
+    let a = app.clone();
+    let (tx, rx) = channel::<String>();
+    *st(app).media_tx.lock().unwrap() = Some(tx);
+    std::thread::spawn(move || {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+        let mut m = media::Media::new();
+        loop {
+            let act = rx.recv_timeout(Duration::from_millis(2500));
+            let s = st(&a);
+            if s.quitting.load(SeqCst) { break; }
+            if let Ok(action) = act { m.control(&action); std::thread::sleep(Duration::from_millis(350)); }
+            let need = s.cfg.lock().unwrap()["widgets"].as_array().map(|w| w.iter().any(|x| x["type"] == "music")).unwrap_or(false);
+            if !need || s.hidden.load(SeqCst) { s.audio_on.store(false, SeqCst); continue; }
+            let mut v = m.poll(&s.data.join("media"));
+            s.audio_on.store(v["status"] == "Playing", SeqCst);
+            if let Some(p) = v["artPath"].as_str().map(String::from) { v["artUrl"] = json!(asset_url(Path::new(&p))); }
+            if *s.last_media.lock().unwrap() != v { *s.last_media.lock().unwrap() = v.clone(); }
+            let _ = a.emit_to("desktop", "media", v);
+        }
+    });
+
+    // 3б) Уровни звука для полосок в музыке — работает, только пока что-то играет
+    let a = app.clone();
+    let (on, q) = (st(app).audio_on.clone(), st(app).audio_quit.clone());
+    std::thread::spawn(move || audio::run(on, q, move |b| { let _ = a.emit_to("desktop", "audio", b); }));
+
+    // 4) Напоминания о планах, обои, автообновление
+    let a = app.clone();
+    std::thread::spawn(move || {
+        let mut tick: u64 = 0;
+        loop {
+            std::thread::sleep(Duration::from_secs(5));
+            tick += 1;
+            let s = st(&a);
+            if s.quitting.load(SeqCst) { break; }
+            if tick % 3 == 0 { refresh_wall(&a); }
+            if tick % 4 == 0 { check_events(&a); }
+            let auto = s.cfg.lock().unwrap()["system"]["autoUpdate"].as_bool().unwrap_or(true);
+            if auto && (tick == 6 || tick % 4320 == 0) {
+                let v = update_check(&a, true);
+                if v["status"] == "available" { win::toast(AUMID, "GlassDesk", &format!("Доступна версия {}. Обновить можно в Настройки → Система.", v["version"].as_str().unwrap_or(""))); }
+            }
+        }
+    });
+}
+
+fn check_events(app: &AppHandle) {
+    let s = st(app);
+    let now = chrono_now();
+    let mut fired = vec![];
+    let mut changed = false;
+    {
+        let mut c = s.cfg.lock().unwrap();
+        if let Some(evs) = c["events"].as_array_mut() {
+            for e in evs.iter_mut() {
+                if e["notified"] == json!(true) { continue; }
+                let (Some(d), Some(t)) = (e["date"].as_str(), e["time"].as_str()) else { continue };
+                if t.is_empty() { continue; }
+                let when = format!("{d}T{t}");
+                // сравниваем строки вида 2026-12-20T19:00 — сработает в ту же минуту и до 15 минут после
+                if when.as_str() <= now.0.as_str() && when.as_str() >= now.1.as_str() {
+                    fired.push((t.to_string(), e["title"].as_str().unwrap_or("").to_string()));
+                    e["notified"] = json!(true);
+                    changed = true;
+                }
+            }
+            let before = evs.len();
+            let cut = now.2.clone();
+            evs.retain(|e| e["date"].as_str().map(|d| d >= cut.as_str()).unwrap_or(true));
+            if evs.len() != before { changed = true; }
+        }
+    }
+    for (t, title) in fired { win::toast(AUMID, &format!("{t} · план на сегодня"), &title); }
+    if changed { save(&s); broadcast_cfg(app); }
+}
+
+/// (сейчас, 15 минут назад, 60 дней назад) в местном времени, строками
+fn chrono_now() -> (String, String, String) {
+    use windows::Win32::System::SystemInformation::GetLocalTime;
+    let t = unsafe { GetLocalTime() };
+    let fmt = |y: i64, mo: i64, d: i64, h: i64, mi: i64| format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}");
+    let days_in = |y: i64, m: i64| match m { 1 | 3 | 5 | 7 | 8 | 10 | 12 => 31, 4 | 6 | 9 | 11 => 30, _ => if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { 29 } else { 28 } };
+    let (y, mo, d, h, mi) = (t.wYear as i64, t.wMonth as i64, t.wDay as i64, t.wHour as i64, t.wMinute as i64);
+    let now = fmt(y, mo, d, h, mi);
+    // минус 15 минут
+    let (mut y2, mut mo2, mut d2, mut h2, mut mi2) = (y, mo, d, h, mi - 15);
+    if mi2 < 0 { mi2 += 60; h2 -= 1; if h2 < 0 { h2 += 24; d2 -= 1; if d2 < 1 { mo2 -= 1; if mo2 < 1 { mo2 = 12; y2 -= 1; } d2 = days_in(y2, mo2); } } }
+    let ago = fmt(y2, mo2, d2, h2, mi2);
+    // минус 60 дней (примерно, для чистки старых планов)
+    let (mut y3, mut mo3, mut d3) = (y, mo, d - 60);
+    while d3 < 1 { mo3 -= 1; if mo3 < 1 { mo3 = 12; y3 -= 1; } d3 += days_in(y3, mo3); }
+    (now, ago, format!("{y3:04}-{mo3:02}-{d3:02}"))
+}
+
+/* ---------------- Установка из скачанного файла ---------------- */
+fn self_install() -> bool {
+    if std::env::var("GLASSDESK_NO_INSTALL").is_ok() { return false; }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let dir = install_dir();
+    if exe.parent().map(|p| p.to_string_lossy().to_lowercase() == dir.to_string_lossy().to_lowercase()).unwrap_or(false) { return false; }
+    let target = dir.join("GlassDesk.exe");
+    let ver_file = dir.join("version.txt");
+    let installed_ver = std::fs::read_to_string(&ver_file).unwrap_or_default();
+    if installed_ver.trim() != VERSION || !target.exists() {
+        use std::os::windows::process::CommandExt;
+        // закрываем старую установленную копию, если она запущена
+        let _ = std::process::Command::new("taskkill").args(["/F", "/IM", "GlassDesk.exe", "/FI", &format!("PID ne {}", std::process::id())]).creation_flags(win::NO_WINDOW).output();
+        std::thread::sleep(Duration::from_millis(900));
+        if std::fs::create_dir_all(&dir).is_err() { return false; }
+        let mut ok = false;
+        for _ in 0..6 { if std::fs::copy(&exe, &target).is_ok() { ok = true; break; } std::thread::sleep(Duration::from_millis(500)); }
+        if !ok { return false; }
+        if let Some(src_dir) = exe.parent() { let _ = std::fs::copy(src_dir.join("WebView2Loader.dll"), dir.join("WebView2Loader.dll")); }
+        let _ = std::fs::write(&ver_file, VERSION);
+        win::com_init();
+        win::make_lnk(&start_menu_lnk(), &target, "GlassDesk — рабочий стол в стиле iOS");
+        win::make_lnk(&desktop_lnk(), &target, "GlassDesk");
+    }
+    win::spawn_detached(&target.to_string_lossy(), &["--installed".into()]);
+    true
+}
+
+/* ================= main ================= */
+fn main() {
+    if self_install() { return; }
+    let autostart_launch = std::env::args().any(|a| a == "--autostart");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| { if !argv.iter().any(|a| a == "--autostart") { open_settings(app, None); } }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, sc, ev| {
+                    use tauri_plugin_global_shortcut::{Code, ShortcutState};
+                    if ev.state != ShortcutState::Pressed { return; }
+                    let s = st(app);
+                    match sc.key {
+                        Code::KeyW => { let v = !s.edit.load(SeqCst); set_edit_mode(app, v); }
+                        Code::KeyG => open_settings(app, None),
+                        Code::KeyH => { let v = !s.hidden.load(SeqCst); set_widgets_hidden(app, v); }
+                        Code::KeyA => { if s.library.load(SeqCst) { let _ = app.emit_to("dock", "library", false); } else { open_library(app); } }
+                        _ => {}
+                    }
+                })
+                .build(),
+        )
+        .setup(move |app| {
+            let h = app.handle().clone();
+            {
+                // горячие клавиши: если какая-то занята другой программой — просто пропускаем её
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                for k in ["ctrl+alt+w", "ctrl+alt+g", "ctrl+alt+h", "ctrl+alt+a"] { let _ = app.global_shortcut().register(k); }
+            }
+            let data = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("GlassDesk"));
+            let _ = std::fs::create_dir_all(&data);
+            // иконка для уведомлений
+            let icon_path = data.join("icon.png");
+            if !icon_path.exists() { let _ = std::fs::write(&icon_path, include_bytes!("../icons/128x128.png")); }
+            win::register_aumid(AUMID, &icon_path);
+
+            let wa = work_area_logical(&h);
+            let (cfg, fresh) = load_cfg(&data, wa);
+            let apps_cache: Vec<Value> = std::fs::read_to_string(data.join("apps.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            let state: S = Arc::new(St {
+                cfg: Mutex::new(cfg), data: data.clone(), edit: AtomicBool::new(false), hidden: AtomicBool::new(false),
+                taskbar_hidden: AtomicBool::new(false), library: AtomicBool::new(false), quitting: AtomicBool::new(false),
+                hits: Mutex::new(HashMap::new()), inside: Mutex::new(HashMap::new()), geo: Mutex::new(HashMap::new()),
+                wall: Mutex::new((String::new(), 0)), apps: Mutex::new(apps_cache), apps_at: Mutex::new(None), apps_busy: AtomicBool::new(false),
+                update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
+                fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
+            });
+            app.manage(state.clone());
+            save(&state);
+
+            // трей
+            let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+            TrayIconBuilder::with_id("main").icon(tray_icon).tooltip("GlassDesk").show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { open_settings(tray.app_handle(), None); }
+                })
+                .build(app)?;
+            update_tray(&h);
+
+            // если панель задач осталась скрытой после сбоя — вернём
+            if !state.cfg.lock().unwrap()["system"]["hideTaskbar"].as_bool().unwrap_or(false) { win::taskbar(true); }
+
+            refresh_wall(&h);
+            create_desktop(&h);
+            apply_all(&h);
+            start_threads(&h);
+            let h2 = h.clone();
+            std::thread::spawn(move || { ensure_dock_icons(&h2); std::thread::sleep(Duration::from_secs(8)); scan_apps(&h2, false); });
+            if fresh && !autostart_launch {
+                let h3 = h.clone();
+                std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1500)); let h4 = h3.clone(); let _ = h3.run_on_main_thread(move || open_settings(&h4, Some("welcome".into()))); });
+            }
+            Ok(())
+        })
+        .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
+        .invoke_handler(tauri::generate_handler![
+            get_state, config_set, widget_add, widget_update, widget_remove, widget_photo, photos_add, photos_clear,
+            set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
+            dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
+            apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
+            update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
+            media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+        ])
+        .build(tauri::generate_context!())
+        .expect("GlassDesk: не удалось запуститься")
+        .run(|app, e| match e {
+            RunEvent::ExitRequested { api, code, .. } => { if code.is_none() && !st(app).quitting.load(SeqCst) { api.prevent_exit(); } }
+            RunEvent::Exit => { let s = st(app); if s.taskbar_hidden.load(SeqCst) { win::taskbar(true); } }
+            _ => {}
+        });
+}

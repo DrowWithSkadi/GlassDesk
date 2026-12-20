@@ -1,0 +1,9 @@
+{
+  "version": "2.1.2",
+  "notes": "Анимации стали плавными: стекло не пересчитывается на каждом кадре, всё движение идёт через видеокарту.",
+  "exe": "GlassDesk.exe",
+  "sha256": "2630d46e23bc9b6d64dc355f9755cd7897bac9e4854e283d3303b22c77e630bb",
+  "asar": "GlassDesk.asar",
+  "minShell": "99.0.0",
+  "full": "https://github.com/DrowWithSkadi/GlassDesk"
+}
