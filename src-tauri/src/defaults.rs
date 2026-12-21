@@ -121,7 +121,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
         "events": [],
         "wallpaper": { "mode": "system", "file": null },
         "dock": { "enabled": true, "size": 54, "magnify": 1.6, "mode": "smart", "showTrash": true, "items": items },
-        "effects": { "tilt": true, "light": true, "appear": true, "jiggle": true, "snow": true, "snowAmount": 40, "snowSettle": true,
+        "effects": { "tilt": true, "light": true, "appear": true, "jiggle": true, "snow": true, "snowAmount": 40, "snowSettle": true, "snowman": true,
                      "rain": false, "rainAmount": 50, "fog": false, "fogAmount": 45, "stars": false, "starsAmount": 50, "shooting": false, "shootingAmount": 50,
                      "aurora": false, "auroraAmount": 55, "rays": false, "raysAmount": 50, "dust": false, "dustAmount": 50 },
         "system": { "hideTaskbar": false, "autostart": true, "autoUpdate": true, "updateRepo": "DrowWithSkadi/GlassDesk" },

@@ -124,6 +124,8 @@
         const r = n.getBoundingClientRect();
         rects.push({ x: Math.floor(r.left) - 2, y: Math.floor(r.top) - 2, w: Math.ceil(r.width) + 4, h: Math.ceil(r.height) + 4 });
       });
+      const man = typeof FX !== 'undefined' && FX.manRect();
+      if (man) rects.push(man);
       const sig = JSON.stringify(rects);
       if (sig !== hitSig) { hitSig = sig; api.setHitRects(rects); }
     }
@@ -300,6 +302,7 @@
       }
       return out;
     });
+    FX.onManMove = () => reportHits();
     const syncSnow = () => FX.sync(GD.cfg.effects);
     GD.on('config', () => { reconcile(); syncSnow(); });
     GD.on('wallpaper', () => reconcile());
