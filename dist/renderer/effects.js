@@ -184,6 +184,8 @@ const FX = (() => {
     puff(s.x, s.y, 10, 2.6, 2.2);
     if (p) { const k = binOf(p, s.x); for (let d = -2; d <= 2; d++) if (p.h[k + d] != null) p.h[k + d] *= 0.8; }
     setState(s, p ? 'land' : 'ground');
+    // первый раз после запуска (комп только включили) — здоровается
+    if (p && !SM.greeted) { SM.greeted = true; setState(s, 'greet'); say(s, 'Привет!', 120); }
   }
 
   function startJump(s, p, tx) {
@@ -267,7 +269,7 @@ const FX = (() => {
 
   function updateMan(dt, t) {
     let s = SM.s;
-    if (!s) { if (Math.random() < 0.02 * dt) s = SM.s = spawnMan(); if (!s) return; }
+    if (!s) { if (!SM.greeted || Math.random() < 0.02 * dt) s = SM.s = spawnMan(); if (!s) return; }
     const p = s.pid ? st.piles.get(s.pid) : null;
     if (s.pid && (!p || !p.r) && !['fall', 'drag', 'air', 'jump', 'crouch', 'hang'].includes(s.st)) { s.pid = null; s.vy = 0; s.vx = 0; setState(s, 'fall'); }
     if (p && p.r && !['fall', 'drag', 'air', 'crouch', 'jump'].includes(s.st)) {
@@ -338,7 +340,6 @@ const FX = (() => {
       case 'land':
         s.A = lerp(s.A, A0, 0.15);
         // первый раз после запуска (комп только включили) — машет и здоровается
-        if (s.t > 10 && p && !SM.greeted) { SM.greeted = true; setState(s, 'greet'); say(s, 'Привет!', 120); break; }
         if (s.t > 10) think(s, p);
         break;
       case 'greet':
@@ -482,7 +483,7 @@ const FX = (() => {
     }
     if (s.wave > 0) s.wave -= dt;
     if (s.sayT > 0) s.sayT -= dt;
-    if (s.st !== 'boop') s.hop = 0;
+    if (!['boop', 'flip', 'scare'].includes(s.st)) s.hop = 0;
 
     // летящий снег
     for (const q of SM.parts) {
