@@ -935,11 +935,19 @@ fn on_menu(app: &AppHandle, id: &str) {
 fn start_threads(app: &AppHandle) {
     // 1) Где мышь: включаем «ловлю» кликов только над виджетами и доком
     let a = app.clone();
+    let mut last_cur = (i32::MIN, i32::MIN);
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(35));
         let s = st(&a);
         if s.quitting.load(SeqCst) { break; }
         let (cx, cy) = win::cursor();
+        // где курсор — для Снежка (бегает за мышкой, хватается за неё), даже когда окно пропускает клики
+        if (cx, cy) != last_cur && !s.hidden.load(SeqCst) {
+            last_cur = (cx, cy);
+            if let Some((wx, wy, sc)) = s.geo.lock().unwrap().get("desktop").cloned() {
+                let _ = a.emit_to("desktop", "cursor", ((cx - wx) as f64 / sc, (cy - wy) as f64 / sc));
+            }
+        }
         for label in ["desktop", "dock"] {
             if (label == "desktop" && (s.edit.load(SeqCst) || s.hidden.load(SeqCst))) || (label == "dock" && s.library.load(SeqCst)) { continue; }
             let Some((wx, wy, sc)) = s.geo.lock().unwrap().get(label).cloned() else { continue };
