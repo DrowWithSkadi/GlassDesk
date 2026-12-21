@@ -1,8 +1,8 @@
 {
-  "version": "2.3.1",
-  "notes": "Снежок стал проще и милее — и получил вязаную шапочку с помпоном.",
+  "version": "2.3.2",
+  "notes": "Новая моделька Снежка: круглый шарик на ножках-тапочках, ручки-лапки, держит лопату двумя руками, аккуратная вязаная шапочка.",
   "exe": "GlassDesk.exe",
-  "sha256": "9a9fbd32eec4273d1b183d70f68b149c97bed338a3eb9e56715c902723f32f64",
+  "sha256": "b087531f5b3226893c5d999b9ece5e053ce5030bf721c9ffe7d4dd7acdd68a45",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"

@@ -217,8 +217,8 @@ const FX = (() => {
       // кидаем снег к ближнему краю: стоим так, чтобы край был за спиной
       const throwRight = (b - sn.x) < (sn.x - a);
       let dir = throwRight ? -1 : 1;
-      let sx = sn.x - dir * 27 * SC;
-      if (sx < a || sx > b) { dir = -dir; sx = sn.x - dir * 27 * SC; }
+      let sx = sn.x - dir * 34 * SC;
+      if (sx < a || sx > b) { dir = -dir; sx = sn.x - dir * 34 * SC; }
       s.tx = clamp(sx, a, b); s.wantDir = dir; s.idle = 0;
       setState(s, Math.abs(s.tx - s.x) > 3 ? 'walk' : 'turn');
       return;
@@ -237,7 +237,7 @@ const FX = (() => {
   }
 
   function scoop(s, p) {
-    const tip = s.x + s.dir * 27 * SC, k = binOf(p, tip);
+    const tip = s.x + s.dir * 34 * SC, k = binOf(p, tip);
     let got = 0;
     for (let d = -4; d <= 4; d++) {
       const j = k + d; if (j < 0 || j >= p.nb) continue;
@@ -251,7 +251,7 @@ const FX = (() => {
   function fling(s, p) {
     if (s.carry < 0.03) return;
     const back = -s.dir;
-    const hx = s.x + back * 12 * SC, hy = s.y - 30 * SC;
+    const hx = s.x + back * 12 * SC, hy = s.y - 34 * SC;
     const [a, b] = walk(p);
     const edge = back > 0 ? p.r.x + p.r.w : p.r.x;
     const dist = Math.abs(edge - hx) + 30;
@@ -284,16 +284,16 @@ const FX = (() => {
     s.lookY = lerp(s.lookY, near < 140 ? clamp((m.y - (s.y - 24)) / 60, -1, 1) : (s.st === 'idle' && Math.sin(t * 0.0005) > 0.85 ? -1 : 0), 0.12);
     s.happy = lerp(s.happy, near < 70 || ['boop', 'flip', 'chase', 'pet', 'hang'].includes(s.st) ? 1 : 0, 0.12);
 
-    const A0 = 0.8; // лопата в руке при ходьбе
+    const A0 = 0.95; // лопата в руке при ходьбе
 
     /* ---- реакции на мышку ---- */
     const calm = ['walk', 'turn', 'shovel', 'idle', 'land', 'chase', 'pet', 'reach'].includes(s.st);
     const moving = t - m.mt < 450;
-    const bcx = s.x, bcy = s.y - 19 * SC, Rb = 15 * SC;
+    const bcx = s.x, bcy = s.y - 17 * SC, Rb = 15 * SC; // центр шарика
     if (calm && p && p.r) {
       const dBody = Math.hypot(m.x - bcx, m.y - bcy);
       // у верхнего края экрана места над головой мало — считаем «над ним» всё, что выше макушки
-      const above = Math.abs(m.x - s.x) < 16 * SC && m.y < s.y - 33 * SC && (m.y > s.y - 33 * SC - 34 || s.y - 33 * SC < 40);
+      const above = Math.abs(m.x - s.x) < 16 * SC && m.y < s.y - 42 * SC && (m.y > s.y - 42 * SC - 32 || s.y - 42 * SC < 40);
       // курсор чуть-чуть над головой и задержался — подпрыгивает и хватается
       if (s.grabCool > 0) s.grabCool -= dt;
       s.grabT = above && s.st !== 'pet' && !(s.grabCool > 0) ? (s.grabT || 0) + dt : Math.max(0, (s.grabT || 0) - dt * 2);
@@ -368,10 +368,10 @@ const FX = (() => {
       case 'shovel': {
         // копнуть → поднять → бросить через плечо → вернуть лопату
         const f = s.t;
-        if (f < 12) { const u = ease(f / 12); s.A = lerp(A0, 0.66, u); s.lean = lerp(0, 0.2, u); }
-        else if (f < 24) { if (!s.scooped) { scoop(s, p); s.scooped = true; } const u = ease((f - 12) / 12); s.A = lerp(0.66, -0.35, u); s.lean = lerp(0.2, -0.04, u); }
-        else if (f < 31) { const u = ease((f - 24) / 7); s.A = lerp(-0.35, -2.35, u); s.lean = lerp(-0.04, -0.16, u); if (f >= 27 && !s.flung) { fling(s, p); s.flung = true; s.sq = 0.1; } }
-        else if (f < 46) { const u = ease((f - 31) / 15); s.A = lerp(-2.35, A0, u); s.lean = lerp(-0.16, 0, u); }
+        if (f < 12) { const u = ease(f / 12); s.A = lerp(A0, 0.6, u); s.lean = lerp(0, 0.2, u); }
+        else if (f < 24) { if (!s.scooped) { scoop(s, p); s.scooped = true; } const u = ease((f - 12) / 12); s.A = lerp(0.6, -0.1, u); s.lean = lerp(0.2, -0.04, u); }
+        else if (f < 31) { const u = ease((f - 24) / 7); s.A = lerp(-0.1, -2.4, u); s.lean = lerp(-0.04, -0.16, u); if (f >= 27 && !s.flung) { fling(s, p); s.flung = true; s.sq = 0.1; } }
+        else if (f < 46) { const u = ease((f - 31) / 15); s.A = lerp(-2.4, A0, u); s.lean = lerp(-0.16, 0, u); }
         else { s.scooped = s.flung = false; if (s.t > 46 + rnd(2, 12)) think(s, p); }
         break;
       }
@@ -419,7 +419,7 @@ const FX = (() => {
       }
       case 'hang': {
         // висит на курсоре, как на верёвочке: качается, болтает ножками
-        const L = 34 * SC, px = s.x, py = s.y;
+        const L = 40 * SC, px = s.x, py = s.y;
         s.vy += G * 0.9 * dt;
         s.x += s.vx * dt; s.y += s.vy * dt;
         let dx = s.x - m.x, dy = s.y - m.y, d = Math.hypot(dx, dy) || 1;
@@ -487,7 +487,7 @@ const FX = (() => {
   /* Где снеговик — чтобы окно ловило клики по нему (а не пропускало их на рабочий стол) */
   function reportMan(s) {
     const full = SM.drag || s.st === 'hang';
-    const r = full ? { x: 0, y: 0, w: W, h: H } : { x: Math.round(s.x - 20 * SC), y: Math.round(s.y - 40 * SC - (s.hop || 0)), w: Math.round(40 * SC), h: Math.round(44 * SC) };
+    const r = full ? { x: 0, y: 0, w: W, h: H } : { x: Math.round(s.x - 20 * SC), y: Math.round(s.y - 44 * SC - (s.hop || 0)), w: Math.round(40 * SC), h: Math.round(48 * SC) };
     const sig = full ? 'drag' : `${Math.round(r.x / 12)},${Math.round(r.y / 12)}`;
     const now = performance.now();
     if (sig !== SM.hitSig && (full || now - SM.hitAt > 140)) { SM.hitSig = sig; SM.hitAt = now; SM.rect = r; SM.onHit && SM.onHit(); }
@@ -508,152 +508,217 @@ const FX = (() => {
     ctx.lineWidth = w * 0.7;
     ctx.beginPath(); ctx.moveTo(x0 + ax * 0.7, y0 + ay * 0.7); ctx.lineTo(x0 + ax * 0.7 + (-ay / l) * 3.5 + ax / l * 2, y0 + ay * 0.7 + (ax / l) * 3.5 + ay / l * 2); ctx.stroke();
   }
-  /* пушистый край комочка: «помпон» из маленьких бугорков, которые чуть шевелятся */
-  const FUZZ = Array.from({ length: 26 }, (_, k) => 0.7 + Math.sin(k * 2.3) * 0.35 + Math.sin(k * 5.1) * 0.25);
-  function fluff(x, y, r, t) {
-    ctx.beginPath();
-    const n = FUZZ.length;
-    for (let k = 0; k <= n; k++) {
-      const a = (k / n) * 6.283, a2 = ((k + 0.5) / n) * 6.283;
-      const w = Math.sin(t * 0.004 + k) * 0.25;
-      const r1 = r + FUZZ[k % n] * 0.9 + w, r2 = r + FUZZ[k % n] * 1.9 + w;
-      if (k === 0) ctx.moveTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
-      else ctx.quadraticCurveTo(x + Math.cos(a2 - 6.283 / n) * r2, y + Math.sin(a2 - 6.283 / n) * r2, x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+  /* ---- модель Снежка: шарик, отдельные лапки и варежки (не касаются тела), вязаная шапочка, лопата двумя руками ---- */
+  const BODY_R = 13.5;
+  const OUT = 'rgba(112,142,200,0.9)';      // мягкий контур, как в мультиках
+  // где верхняя рука держит лопату (относительно центра шарика) при разном наклоне лопаты
+  const GRIP = [[0.95, 14.2, 6], [0.6, 15, 7], [-0.1, 14.5, 2.5], [-2.4, 6.5, -7]];
+  function gripAt(A) {
+    if (A >= GRIP[0][0]) return [GRIP[0][1], GRIP[0][2]];
+    for (let k = 1; k < GRIP.length; k++) {
+      const [a1, x1, y1] = GRIP[k - 1], [a2, x2, y2] = GRIP[k];
+      if (A >= a2) { const u = (a1 - A) / (a1 - a2); return [lerp(x1, x2, u), lerp(y1, y2, u)]; }
     }
-    ctx.closePath();
+    return [GRIP[GRIP.length - 1][1], GRIP[GRIP.length - 1][2]];
   }
-  function limb(x0, y0, x1, y1, w) {
-    ctx.strokeStyle = '#dfe7fb'; ctx.lineWidth = w; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = w - 1.4;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  /* ручка-лапка: растёт из бока шарика и заканчивается круглой ладошкой */
+  function arm(by, R, tx, ty) {
+    const dx = tx, dy = ty - by, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+    const rx = ux * (R - 2.2), ry = by + uy * (R - 2.2);         // корень чуть внутри тела
+    const px = -uy, py = ux, w0 = 3.4, w1 = 3.1;
+    ctx.beginPath();
+    ctx.moveTo(rx + px * w0, ry + py * w0);
+    ctx.lineTo(tx + px * w1, ty + py * w1);
+    ctx.arc(tx, ty, w1, Math.atan2(py, px), Math.atan2(-py, -px), false);
+    ctx.lineTo(rx - px * w0, ry - py * w0);
+    ctx.closePath();
+    const g = ctx.createRadialGradient(tx - 1, ty - 1.2, 0.5, tx, ty, d);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#dbe5f8');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.stroke();
+    // два пальчика-штриха
+    ctx.strokeStyle = 'rgba(112,142,200,0.55)'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(tx + ux * 1.6 + px * 1, ty + uy * 1.6 + py * 1); ctx.lineTo(tx + ux * 2.9 + px * 1, ty + uy * 2.9 + py * 1);
+    ctx.moveTo(tx + ux * 1.6 - px * 1, ty + uy * 1.6 - py * 1); ctx.lineTo(tx + ux * 2.9 - px * 1, ty + uy * 2.9 - py * 1); ctx.stroke();
+  }
+  /* ножка: большой плоский «тапочек»-овал, как у мультяшных шариков */
+  function foot(x, y) {
+    const g = ctx.createLinearGradient(0, y - 4, 0, y + 3.6);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#cfdbf3');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(x, y, 6.8, 3.7, 0, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(150,175,225,0.45)';
+    ctx.beginPath(); ctx.ellipse(x + 0.6, y + 1.5, 5.6, 1.7, 0, 0, Math.PI); ctx.fill();
+  }
+  /* лопата: черенок с D-ручкой и пластиковый ковш с бортиком */
+  function drawShovel(top, A, carry) {
+    const ux = Math.cos(A), uy = Math.sin(A);
+    const t0 = [top[0] - ux * 3, top[1] - uy * 3], end = [top[0] + ux * 15, top[1] + uy * 15];
+    const g = ctx.createLinearGradient(t0[0], t0[1], end[0], end[1]);
+    g.addColorStop(0, '#e0a266'); g.addColorStop(1, '#a8673a');
+    ctx.strokeStyle = '#7d4a26'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(t0[0], t0[1]); ctx.lineTo(end[0], end[1]); ctx.stroke();
+    ctx.strokeStyle = g; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(t0[0], t0[1]); ctx.lineTo(end[0], end[1]); ctx.stroke();
+    // D-ручка
+    ctx.save(); ctx.translate(t0[0], t0[1]); ctx.rotate(A - Math.PI / 2);
+    ctx.strokeStyle = '#7d4a26'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-2.2, 0.3); ctx.lineTo(-2.2, -1.8); ctx.quadraticCurveTo(0, -3.8, 2.2, -1.8); ctx.lineTo(2.2, 0.3); ctx.stroke();
+    ctx.strokeStyle = '#e0a266'; ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.restore();
+    // ковш
+    ctx.save(); ctx.translate(end[0], end[1]); ctx.rotate(A - Math.PI / 2); ctx.scale(0.72, 0.72);
+    ctx.fillStyle = '#2f7fcc';
+    ctx.beginPath(); ctx.moveTo(-1.8, -1.2); ctx.lineTo(1.8, -1.2); ctx.lineTo(2.6, 1.8); ctx.lineTo(-2.6, 1.8); ctx.closePath(); ctx.fill();
+    const bg = ctx.createLinearGradient(-6.5, 0, 6.5, 0);
+    bg.addColorStop(0, '#a9dcff'); bg.addColorStop(0.45, '#71c0ff'); bg.addColorStop(1, '#4499e8');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.moveTo(-5.6, 1.2); ctx.lineTo(5.6, 1.2); ctx.lineTo(6.6, 11); ctx.quadraticCurveTo(0, 12.8, -6.6, 11); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#2f7fcc'; ctx.lineWidth = 1.1; ctx.stroke();
+    ctx.strokeStyle = 'rgba(47,127,204,0.45)'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-2.2, 2.6); ctx.lineTo(-2.6, 10.2); ctx.moveTo(2.2, 2.6); ctx.lineTo(2.6, 10.2); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(-4.6, 2.4, 1.2, 6.8);
+    if (carry > 0.02) ball(0, 7.4, 2.8 + carry * 3.4);
+    ctx.restore();
+    return null;
+  }
+  function drawHat(R, by, t, s, air) {
+    ctx.save();
+    ctx.translate(0.6 + s.look * 0.7, by);
+    ctx.rotate(-0.16 + (air ? Math.sin(t * 0.02) * 0.07 : 0));
+    const bandY = -R * 0.72, rx = R * 0.97, ry = R * 0.2;
+    // купол шапки по форме головы
+    const dg = ctx.createLinearGradient(-R, -R - 6, R, bandY);
+    dg.addColorStop(0, '#ff7a90'); dg.addColorStop(1, '#e3405c');
+    ctx.fillStyle = dg;
+    ctx.beginPath();
+    ctx.moveTo(-rx, bandY);
+    ctx.bezierCurveTo(-rx * 0.95, -R - 6.5, rx * 0.95, -R - 6.5, rx, bandY);
+    ctx.ellipse(0, bandY, rx, ry, 0, 0, Math.PI, true);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(170,35,65,0.55)'; ctx.lineWidth = 0.9; ctx.stroke();
+    // вязка: «косички» по меридианам
+    ctx.strokeStyle = 'rgba(160,20,50,0.22)'; ctx.lineWidth = 0.8;
+    for (let k = -3; k <= 3; k++) {
+      const bx = k * rx / 3.6;
+      ctx.beginPath(); ctx.moveTo(bx, bandY - ry * 0.4 * (1 - Math.abs(k) / 4));
+      ctx.quadraticCurveTo(bx * 0.75, (bandY - R - 4) / 2, bx * 0.25, -R - 3.4); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath(); ctx.ellipse(-R * 0.38, -R * 0.98, 2.8, 1.3, -0.4, 0, 6.283); ctx.fill();
+    // отворот-резинка: изогнут по голове
+    ctx.fillStyle = '#ffe1e7';
+    ctx.beginPath(); ctx.ellipse(0, bandY + 1.4, rx + 0.9, ry + 1.6, 0, 0, Math.PI); ctx.ellipse(0, bandY - 1.4, rx + 0.9, ry, 0, Math.PI, 0, true); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(200,80,110,0.5)'; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.strokeStyle = 'rgba(230,70,100,0.35)'; ctx.lineWidth = 0.75;
+    for (let k = 1; k < 12; k++) {
+      const a = Math.PI * (k / 12), cx = Math.cos(a) * (rx + 0.9);
+      ctx.beginPath(); ctx.moveTo(cx, bandY - 1.4 + Math.sin(a) * ry); ctx.lineTo(cx, bandY + 1.4 + Math.sin(a) * (ry + 1.6)); ctx.stroke();
+    }
+    // помпон: пушистый, пружинит
+    const pb = (s.running || s.st === 'walk' ? Math.sin(s.ph + 1.2) * 1.4 : 0) + (air ? -1.6 : 0);
+    const px = 1.2, py = -R - 5.2 + pb, pr = 3.4;
+    ctx.beginPath();
+    for (let k = 0; k <= 14; k++) { const a = k / 14 * 6.283, rr = pr + (k % 2 ? 0.7 : 0); k ? ctx.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr) : ctx.moveTo(px + rr, py); }
+    const pg = ctx.createRadialGradient(px - 1.4, py - 1.6, 0.5, px, py, pr + 1);
+    pg.addColorStop(0, '#ffffff'); pg.addColorStop(1, '#dbe4f8');
+    ctx.fillStyle = pg; ctx.fill();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.stroke();
+    ctx.restore();
   }
   function drawMan(s, t) {
     const hop = s.hop || 0;
-    const air = ['fall', 'air', 'drag', 'jump'].includes(s.st);
+    const air = ['fall', 'air', 'drag', 'jump', 'hang'].includes(s.st);
+    const hanging = s.st === 'hang';
     ctx.save();
     ctx.translate(s.x, s.y - hop);
     // тень на снегу
     if (!air) {
       ctx.fillStyle = 'rgba(80,110,170,0.22)';
-      ctx.beginPath(); ctx.ellipse(0, hop + 0.5, 12 * SC * (1 - hop / 60), 2.6, 0, 0, 6.283); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, hop + 0.5, 13 * SC * (1 - hop / 60), 2.6, 0, 0, 6.283); ctx.fill();
     }
     const walking = s.st === 'walk' || (s.st === 'chase' && s.running);
     const step = walking ? Math.sin(s.ph) : 0;
-    const walking2 = walking || s.running;
-    const bounce = walking2 ? Math.abs(Math.cos(s.ph)) * (s.running ? 3.2 : 2) : 0;
-    const breathe = s.st === 'idle' ? Math.sin(t * 0.003) * 0.5 : 0;
+    const bounce = walking ? Math.abs(Math.cos(s.ph)) * (s.running ? 3 : 1.8) : 0;
+    const breathe = s.st === 'idle' || s.st === 'pet' ? Math.sin(t * 0.003) * 0.6 : 0;
     ctx.scale(SC, SC);
-    ctx.rotate(s.spin + s.lean * s.dir + step * 0.05);
-    // у самого верха экрана — приплющивается, чтобы поместиться
+    ctx.rotate(s.spin + s.lean * s.dir + step * 0.04);
     let sq = s.sq;
-    if (!air) { const room = s.y - hop - 3, need = 38 * SC; if (room < need) sq = Math.max(sq, Math.min(0.4, 1 - room / need)); }
+    if (!air) { const room = s.y - hop - 3, need = 40 * SC; if (room < need) sq = Math.max(sq, Math.min(0.4, 1 - room / need)); }
     ctx.scale(s.dir * (1 + sq * 0.7), 1 - sq);
-    const R = 12.5, by = -19 - bounce + breathe;     // центр комочка
-    const sleeping = s.z > 0;
+    const R = BODY_R, by = -R - 3.4 - bounce + breathe;   // шарик стоит на ножках-тапочках
+    const sleeping = s.z > 0, tired = s.st === 'tired';
     const scared = s.st === 'drag' || s.st === 'fall' || s.st === 'air';
 
-    // ножки: коротенькие, шагают по очереди (в полёте болтаются)
-    const kick = air ? Math.sin(t * 0.03) * 3 : 0;
-    const f1 = walking ? step * 3.2 : kick, f2 = walking ? -step * 3.2 : -kick;
-    const l1 = walking ? Math.max(0, -step) * 2 : 0, l2 = walking ? Math.max(0, step) * 2 : 0;
-    limb(-4.5, by + 8, -4.5 + f1, -1.5 - l1, 4.6);
-    limb(4.5, by + 8, 4.5 + f2, -1.5 - l2, 4.6);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(-4 + f1, -1.2 - l1, 3.2, 1.9, 0, 0, 6.283); ctx.ellipse(5 + f2, -1.2 - l2, 3.2, 1.9, 0, 0, 6.283); ctx.fill();
+    // ножки-тапочки: шагают по очереди (в полёте болтаются)
+    const kick = air ? Math.sin(t * 0.03) : 0;
+    const f1 = walking ? step * 3.6 : kick * 2, f2 = walking ? -step * 3.6 : -kick * 2;
+    const l1 = walking ? Math.max(0, -step) * 3 : air ? 2 + kick : 0, l2 = walking ? Math.max(0, step) * 3 : air ? 2 - kick : 0;
+    foot(-6 + f1, -3.6 - l1 + (air ? 3 : 0));
+    foot(6.4 + f2, -3.6 - l2 + (air ? 3 : 0));
 
-    // лопата (за комочком, если поднята за спину; когда висит на курсоре — болтается за спиной)
-    const hanging = s.st === 'hang';
-    const hand = hanging ? { x: -7, y: by + 5 } : { x: 13.5, y: by + 6.5 };
-    const SA = hanging ? 1.95 + Math.sin(t * 0.01) * 0.1 : s.A;
-    const L = 20, ex = hand.x + Math.cos(SA) * L, ey = hand.y + Math.sin(SA) * L;
-    const drawShovel = () => {
-      ctx.strokeStyle = '#a0683c'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(hand.x - Math.cos(SA) * 4, hand.y - Math.sin(SA) * 4); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.save(); ctx.translate(ex, ey); ctx.rotate(SA - Math.PI / 2);
-      ctx.fillStyle = '#ff7eb6';
-      ctx.beginPath(); ctx.moveTo(-3.8, 0); ctx.lineTo(3.8, 0); ctx.lineTo(5, 7.2); ctx.quadraticCurveTo(0, 9, -5, 7.2); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(-3.2, 1, 1.3, 5.2);
-      if (s.carry > 0.02) ball(0, 5.5, 2.8 + s.carry * 3);
-      ctx.restore();
-    };
-    const behind = hanging || Math.sin(SA) < -0.35;
-    if (behind) drawShovel();
+    // поза лопаты: верхняя рука у ручки, нижняя — на черенке
+    const A = hanging ? 2.05 : s.A;
+    const [gx0, gy0] = hanging ? [-13, -2] : gripAt(A);
+    const top = [gx0, by + gy0];
+    const behind = hanging || Math.sin(A) < -0.35;
+    let lowHand = [top[0] + Math.cos(A) * 7.5, top[1] + Math.sin(A) * 7.5];
+    if (behind) drawShovel(top, A, s.carry);
 
-    // задняя ручка (машет, когда радуется или когда его несут)
-    const waving = s.wave > 0 || s.st === 'drag';
-    const wv = Math.sin(t * 0.03);
-    const run = s.running ? Math.sin(s.ph) * 4 : 0;
-    if (hanging) {
-      // обеими ручками держится за курсор
-      limb(-R + 3, by - 3, -2.6, by - R - 8, 4.2); limb(R - 3, by - 3, 2.6, by - R - 8, 4.2);
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-2.4, by - R - 8.5, 2.3, 0, 6.283); ctx.arc(2.4, by - R - 8.5, 2.3, 0, 6.283); ctx.fill();
-    } else limb(-R + 2, by + 1, waving ? -R - 4 + wv * 1.5 : -R - 2.5 - run * 0.5, waving ? by - 9 + wv * 3 : by + 6 - run, 4.2);
+    // тело-шарик с контуром
+    const g = ctx.createRadialGradient(-R * 0.35, by - R * 0.4, 2, 0, by, R + 1.5);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.62, '#f3f7ff'); g.addColorStop(1, '#cbd8f4');
+    ctx.fillStyle = g; ctx.shadowColor = 'rgba(140,170,235,0.4)'; ctx.shadowBlur = 5;
+    ctx.beginPath(); ctx.arc(0, by, R, 0, 6.283); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.strokeStyle = OUT; ctx.lineWidth = 1.1; ctx.stroke();
+    // тень снизу шарика (объём) и блик
+    ctx.save(); ctx.beginPath(); ctx.arc(0, by, R - 0.6, 0, 6.283); ctx.clip();
+    ctx.fillStyle = 'rgba(160,185,235,0.35)'; ctx.beginPath(); ctx.ellipse(2.5, by + R * 0.95, R * 1.05, R * 0.55, -0.15, 0, 6.283); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.ellipse(-R * 0.42, by - R * 0.5, 3.4, 2, -0.6, 0, 6.283); ctx.fill();
 
-    // сам комочек: простой гладкий шарик с мягкой тенью
-    ctx.beginPath(); ctx.arc(0, by, R + 0.5, 0, 6.283);
-    const g = ctx.createRadialGradient(-4, by - 5, 2, 0, by, R + 2);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, '#f4f7ff'); g.addColorStop(1, '#d6e1f7');
-    ctx.fillStyle = g; ctx.shadowColor = 'rgba(150,180,240,0.4)'; ctx.shadowBlur = 4; ctx.fill(); ctx.shadowBlur = 0;
-
-    // мордашка (чуть повёрнута туда, куда он смотрит)
-    const fx = 2.2 + s.look * 1.6, fy = by + 1 + s.lookY * 1.2;
-    ctx.fillStyle = '#2a2a35'; ctx.strokeStyle = '#2a2a35'; ctx.lineCap = 'round'; ctx.lineWidth = 1.2;
-    const tired = s.st === 'tired';
+    // мордашка
+    const fx = 2.6 + s.look * 1.8, fy = by + 3 + s.lookY * 1.2;
+    ctx.fillStyle = '#2a2a35'; ctx.strokeStyle = '#2a2a35'; ctx.lineCap = 'round'; ctx.lineWidth = 1.25;
     if (tired) {
-      // сонные полузакрытые глазки и капелька пота
-      ctx.beginPath(); ctx.moveTo(fx - 5.4, fy - 2.6); ctx.lineTo(fx - 1.8, fy - 2); ctx.moveTo(fx + 5.4, fy - 2.6); ctx.lineTo(fx + 1.8, fy - 2); ctx.stroke();
-      ctx.beginPath(); ctx.arc(fx - 3.6, fy - 1.9, 1.3, 0, Math.PI); ctx.arc(fx + 3.6, fy - 1.9, 1.3, 0, Math.PI); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(fx - 5.6, fy - 2.4); ctx.lineTo(fx - 1.8, fy - 1.8); ctx.moveTo(fx + 5.6, fy - 2.4); ctx.lineTo(fx + 1.8, fy - 1.8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fx - 3.7, fy - 1.7, 1.3, 0, Math.PI); ctx.arc(fx + 3.7, fy - 1.7, 1.3, 0, Math.PI); ctx.fill();
       ctx.fillStyle = 'rgba(120,190,255,0.9)';
-      ctx.beginPath(); ctx.moveTo(fx + 9.5, by - 9); ctx.quadraticCurveTo(fx + 11.6, by - 5, fx + 9.5, by - 4.2); ctx.quadraticCurveTo(fx + 7.4, by - 5, fx + 9.5, by - 9); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(fx + 10, by - 9); ctx.quadraticCurveTo(fx + 12.2, by - 5, fx + 10, by - 4.1); ctx.quadraticCurveTo(fx + 7.8, by - 5, fx + 10, by - 9); ctx.fill();
       ctx.fillStyle = '#2a2a35';
     } else if (sleeping || s.blink > 0) {
-      ctx.beginPath(); ctx.arc(fx - 3.6, fy - 2, 1.5, 0.2, Math.PI - 0.2); ctx.arc(fx + 3.6, fy - 2, 1.5, 0.2 + Math.PI * 0, Math.PI - 0.2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fx - 3.7, fy - 2, 1.6, 0.25, Math.PI - 0.25); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fx + 3.7, fy - 2, 1.6, 0.25, Math.PI - 0.25); ctx.stroke();
     } else if (s.happy > 0.5 && !scared) {
-      ctx.beginPath(); ctx.arc(fx - 3.6, fy - 1.4, 1.6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-      ctx.beginPath(); ctx.arc(fx + 3.6, fy - 1.4, 1.6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fx - 3.7, fy - 1.2, 1.7, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fx + 3.7, fy - 1.2, 1.7, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
     } else {
-      const eh = scared ? 2 : 1.6;
-      ctx.beginPath(); ctx.ellipse(fx - 3.6, fy - 1.6, 1.4, eh, 0, 0, 6.283); ctx.ellipse(fx + 3.6, fy - 1.6, 1.4, eh, 0, 0, 6.283); ctx.fill();
+      const eh = scared ? 2.7 : 2.35;
+      ctx.beginPath(); ctx.ellipse(fx - 3.8, fy - 2, 1.8, eh, 0, 0, 6.283); ctx.ellipse(fx + 3.8, fy - 2, 1.8, eh, 0, 0, 6.283); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.beginPath(); ctx.arc(fx - 3.2, fy - 2.9, 0.7, 0, 6.283); ctx.arc(fx + 4.4, fy - 2.9, 0.7, 0, 6.283); ctx.fill();
     }
-    // румянец
-    ctx.fillStyle = `rgba(255,140,170,${0.45 + 0.3 * s.happy})`;
-    ctx.beginPath(); ctx.ellipse(fx - 6.4, fy + 1.4, 2, 1.2, 0, 0, 6.283); ctx.ellipse(fx + 6.4, fy + 1.4, 2, 1.2, 0, 0, 6.283); ctx.fill();
-    // ротик
-    ctx.strokeStyle = '#2a2a35'; ctx.fillStyle = '#2a2a35'; ctx.lineWidth = 1;
-    if (tired) { ctx.beginPath(); ctx.moveTo(fx - 2, fy + 2.2); ctx.quadraticCurveTo(fx - 1, fy + 1.4, fx, fy + 2.2); ctx.quadraticCurveTo(fx + 1, fy + 3, fx + 2, fy + 2.2); ctx.stroke(); }
-    else if (hanging) { ctx.fillStyle = '#ff6b8a'; ctx.beginPath(); ctx.arc(fx, fy + 1.4, 2.2, 0, Math.PI); ctx.fill(); }
-    else if (scared) { ctx.beginPath(); ctx.ellipse(fx, fy + 2.4, 1.2, 1.6, 0, 0, 6.283); ctx.fill(); }
-    else if (sleeping) { ctx.beginPath(); ctx.arc(fx, fy + 2, 0.8, 0, 6.283); ctx.fill(); }
-    else if (s.happy > 0.5) { ctx.fillStyle = '#ff6b8a'; ctx.beginPath(); ctx.arc(fx, fy + 1.2, 2, 0, Math.PI); ctx.fill(); }
-    else { ctx.beginPath(); ctx.moveTo(fx - 1.6, fy + 1.4); ctx.quadraticCurveTo(fx - 0.8, fy + 2.6, fx, fy + 1.6); ctx.quadraticCurveTo(fx + 0.8, fy + 2.6, fx + 1.6, fy + 1.4); ctx.stroke(); }
+    ctx.fillStyle = `rgba(255,130,160,${0.42 + 0.3 * s.happy})`;
+    ctx.beginPath(); ctx.ellipse(fx - 6.8, fy + 1.6, 2.2, 1.3, 0, 0, 6.283); ctx.ellipse(fx + 6.8, fy + 1.6, 2.2, 1.3, 0, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = '#2a2a35'; ctx.fillStyle = '#2a2a35'; ctx.lineWidth = 1.05;
+    if (tired) { ctx.beginPath(); ctx.moveTo(fx - 2, fy + 2.4); ctx.quadraticCurveTo(fx - 1, fy + 1.6, fx, fy + 2.4); ctx.quadraticCurveTo(fx + 1, fy + 3.2, fx + 2, fy + 2.4); ctx.stroke(); }
+    else if (hanging || (s.happy > 0.5 && !scared && !sleeping)) { ctx.fillStyle = '#ff6b8a'; ctx.beginPath(); ctx.moveTo(fx - 2.2, fy + 1.2); ctx.quadraticCurveTo(fx, fy + 4.6, fx + 2.2, fy + 1.2); ctx.closePath(); ctx.fill(); }
+    else if (scared) { ctx.beginPath(); ctx.ellipse(fx, fy + 2.6, 1.2, 1.6, 0, 0, 6.283); ctx.fill(); }
+    else if (sleeping) { ctx.beginPath(); ctx.arc(fx, fy + 2.2, 0.8, 0, 6.283); ctx.fill(); }
+    else { ctx.beginPath(); ctx.moveTo(fx - 1.7, fy + 1.5); ctx.quadraticCurveTo(fx - 0.85, fy + 2.8, fx, fy + 1.7); ctx.quadraticCurveTo(fx + 0.85, fy + 2.8, fx + 1.7, fy + 1.5); ctx.stroke(); }
 
-    // шапочка с помпоном: сидит чуть набок, помпон пружинит при ходьбе и прыжках
-    {
-      const hx = 0.5 + s.look * 0.6, hyy = by - R + 3.2;
-      const tilt = -0.18 + (air ? Math.sin(t * 0.02) * 0.08 : 0);
-      ctx.save(); ctx.translate(hx, hyy); ctx.rotate(tilt);
-      ctx.fillStyle = '#ff5f78';
-      ctx.beginPath(); ctx.moveTo(-10.5, 1.5); ctx.bezierCurveTo(-10, -9, 10, -9, 10.5, 1.5); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.beginPath(); ctx.ellipse(-4, -3.5, 3, 2, -0.4, 0, 6.283); ctx.fill();
-      // отворот
-      ctx.fillStyle = '#ffd5dc';
-      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-11.5, -0.5, 23, 4.2, 2.1) : ctx.rect(-11.5, -0.5, 23, 4.2); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,95,120,0.35)'; ctx.lineWidth = 0.8;
-      ctx.beginPath(); for (let k = -9; k <= 9; k += 3) { ctx.moveTo(k, 0.3); ctx.lineTo(k, 2.9); } ctx.stroke();
-      // помпон
-      const pb = (s.running || s.st === 'walk' ? Math.sin(s.ph + 1) * 1.3 : 0) + (air ? -1.5 : 0);
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(1.5, -8.2 + pb, 3.1, 0, 6.283); ctx.fill();
-      ctx.restore();
-    }
+    drawHat(R, by, t, s, air);
 
-    // передняя ручка держит лопату
-    if (!hanging) {
-      limb(R - 3, by + 2, hand.x, hand.y + run * 0.3, 4.2);
-      if (!behind) drawShovel();
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(hand.x, hand.y + run * 0.3, 2.3, 0, 6.283); ctx.fill();
+    // ручки-лапки
+    const waving = s.wave > 0 || s.st === 'drag';
+    if (hanging) {
+      arm(by, R, -3.2, by - R - 9); arm(by, R, 3.2, by - R - 9);
+    } else {
+      if (!behind) drawShovel(top, A, s.carry);
+      if (waving) { const wv = Math.sin(t * 0.03); arm(by, R, -R - 5, by - 7 + wv * 3); }
+      else arm(by, R, top[0], top[1]);
+      arm(by, R, lowHand[0], lowHand[1]);
     }
     ctx.restore();
 
@@ -661,7 +726,7 @@ const FX = (() => {
     if (s.sayT > 0 && s.say) {
       ctx.font = '600 10px -apple-system, Segoe UI, sans-serif';
       const tw = ctx.measureText(s.say).width + 12, bx = clamp(s.x - tw / 2, 4, W - tw - 4);
-      const byy = hanging ? s.y - 46 * SC : s.y - 44 * SC - hop;
+      const byy = hanging ? s.y - 50 * SC : s.y - 46 * SC - hop;
       ctx.globalAlpha = Math.min(1, s.sayT / 10);
       ctx.fillStyle = 'rgba(255,255,255,0.95)';
       ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, byy - 16, tw, 16, 8) : ctx.rect(bx, byy - 16, tw, 16); ctx.fill();
@@ -669,11 +734,10 @@ const FX = (() => {
       ctx.fillStyle = '#3a3a48'; ctx.fillText(s.say, bx + 6, byy - 4.5);
       ctx.globalAlpha = 1;
     }
-
-    // Zzz, когда уснул
+    // Zzz
     if (sleeping) {
       ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = '600 9px -apple-system, Segoe UI, sans-serif';
-      for (let i = 0; i < 3; i++) { const k = ((s.z / 40 + i / 3) % 1); ctx.globalAlpha = Math.sin(k * Math.PI); ctx.fillText('z', s.x + 9 * SC + k * 10 + i * 2, s.y - 34 * SC - k * 18); }
+      for (let i = 0; i < 3; i++) { const k = ((s.z / 40 + i / 3) % 1); ctx.globalAlpha = Math.sin(k * Math.PI); ctx.fillText('z', s.x + 10 * SC + k * 10 + i * 2, s.y - 40 * SC - k * 18); }
       ctx.globalAlpha = 1;
     }
   }
@@ -716,7 +780,7 @@ const FX = (() => {
       // висит на курсоре: клик — отпускает и падает (над виджетом — приземлится и продолжит чистить)
       if (s.st === 'hang') { e.preventDefault(); e.stopPropagation(); s.pid = null; s.grabCool = 150; s.grabT = 0; s.vx = clamp(s.vx, -10, 10); s.vy = Math.max(0, s.vy); setState(s, 'fall'); say(s, 'Пока!', 40); SM.hitSig = ''; SM.eatUp = true; return; }
       const hop = s.hop || 0;
-      if (e.clientX < s.x - 16 * SC || e.clientX > s.x + 16 * SC || e.clientY < s.y - 38 * SC - hop || e.clientY > s.y + 3) return;
+      if (e.clientX < s.x - 16 * SC || e.clientX > s.x + 16 * SC || e.clientY < s.y - 42 * SC - hop || e.clientY > s.y + 3) return;
       e.preventDefault(); e.stopPropagation();
       SM.drag = { x: e.clientX, y: e.clientY, dx: e.clientX - s.x, dy: e.clientY - s.y, at: performance.now(), sx: e.clientX, sy: e.clientY, prev: s.st };
       SM.dragPid = s.pid;
