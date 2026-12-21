@@ -525,17 +525,21 @@ const FX = (() => {
   function arm(by, R, tx, ty) {
     const dx = tx, dy = ty - by, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
     const rx = ux * (R - 2.2), ry = by + uy * (R - 2.2);         // корень чуть внутри тела
-    const px = -uy, py = ux, w0 = 3.4, w1 = 3.1;
+    const px = -uy, py = ux, w0 = 3.1, w1 = 2.1;
     ctx.beginPath();
     ctx.moveTo(rx + px * w0, ry + py * w0);
     ctx.lineTo(tx + px * w1, ty + py * w1);
     ctx.arc(tx, ty, w1, Math.atan2(py, px), Math.atan2(-py, -px), false);
     ctx.lineTo(rx - px * w0, ry - py * w0);
-    ctx.closePath();
     const g = ctx.createRadialGradient(tx - 1, ty - 1.2, 0.5, tx, ty, d);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#dbe5f8');
+    g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#e3ebfa');
     ctx.fillStyle = g; ctx.fill();
-    ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 1; ctx.stroke();   // контур без линии у корня — лапка «вырастает» из тела
+    // круглая ладошка
+    const hg = ctx.createRadialGradient(tx - 0.9, ty - 1, 0.3, tx, ty, 3.2);
+    hg.addColorStop(0, '#ffffff'); hg.addColorStop(1, '#dfe8f9');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(tx + ux * 0.6, ty + uy * 0.6, 2.9, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = OUT; ctx.lineWidth = 0.9; ctx.stroke();
     // два пальчика-штриха
     ctx.strokeStyle = 'rgba(112,142,200,0.55)'; ctx.lineWidth = 0.7;
     ctx.beginPath(); ctx.moveTo(tx + ux * 1.6 + px * 1, ty + uy * 1.6 + py * 1); ctx.lineTo(tx + ux * 2.9 + px * 1, ty + uy * 2.9 + py * 1);
@@ -587,44 +591,54 @@ const FX = (() => {
     ctx.save();
     ctx.translate(0.6 + s.look * 0.7, by);
     ctx.rotate(-0.16 + (air ? Math.sin(t * 0.02) * 0.07 : 0));
-    const bandY = -R * 0.72, rx = R * 0.97, ry = R * 0.2;
-    // купол шапки по форме головы
-    const dg = ctx.createLinearGradient(-R, -R - 6, R, bandY);
-    dg.addColorStop(0, '#ff7a90'); dg.addColorStop(1, '#e3405c');
+    const bandY = -R * 0.7, rx = R * 0.98, ry = R * 0.2;
+    const top = -R - 7.6;
+    // купол: от левого края отворота через макушку к правому и обратно по передней кромке — без «дырки»
+    const dg = ctx.createLinearGradient(-R, top, R * 0.6, bandY + ry);
+    dg.addColorStop(0, '#ff7d93'); dg.addColorStop(1, '#df3d5a');
     ctx.fillStyle = dg;
     ctx.beginPath();
     ctx.moveTo(-rx, bandY);
-    ctx.bezierCurveTo(-rx * 0.95, -R - 6.5, rx * 0.95, -R - 6.5, rx, bandY);
-    ctx.ellipse(0, bandY, rx, ry, 0, 0, Math.PI, true);
+    ctx.bezierCurveTo(-rx * 0.98, top + 1, rx * 0.98, top + 1, rx, bandY);
+    ctx.ellipse(0, bandY, rx, ry, 0, 0, Math.PI, false);
     ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(170,35,65,0.55)'; ctx.lineWidth = 0.9; ctx.stroke();
-    // вязка: «косички» по меридианам
-    ctx.strokeStyle = 'rgba(160,20,50,0.22)'; ctx.lineWidth = 0.8;
-    for (let k = -3; k <= 3; k++) {
-      const bx = k * rx / 3.6;
-      ctx.beginPath(); ctx.moveTo(bx, bandY - ry * 0.4 * (1 - Math.abs(k) / 4));
-      ctx.quadraticCurveTo(bx * 0.75, (bandY - R - 4) / 2, bx * 0.25, -R - 3.4); ctx.stroke();
+    ctx.strokeStyle = 'rgba(165,30,60,0.6)'; ctx.lineWidth = 0.85; ctx.stroke();
+    // вязка: мягкие полоски по куполу (обрезаем по форме купола)
+    ctx.save(); ctx.clip();
+    ctx.strokeStyle = 'rgba(150,15,45,0.2)'; ctx.lineWidth = 0.9;
+    for (let k = -4; k <= 4; k++) {
+      const bx = k * rx / 4.2;
+      ctx.beginPath(); ctx.moveTo(bx * 1.05, bandY + ry); ctx.quadraticCurveTo(bx * 0.85, (bandY + top) / 2, bx * 0.3, top + 1.5); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.beginPath(); ctx.ellipse(-R * 0.38, -R * 0.98, 2.8, 1.3, -0.4, 0, 6.283); ctx.fill();
-    // отворот-резинка: изогнут по голове
-    ctx.fillStyle = '#ffe1e7';
-    ctx.beginPath(); ctx.ellipse(0, bandY + 1.4, rx + 0.9, ry + 1.6, 0, 0, Math.PI); ctx.ellipse(0, bandY - 1.4, rx + 0.9, ry, 0, Math.PI, 0, true); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(200,80,110,0.5)'; ctx.lineWidth = 0.8; ctx.stroke();
-    ctx.strokeStyle = 'rgba(230,70,100,0.35)'; ctx.lineWidth = 0.75;
-    for (let k = 1; k < 12; k++) {
-      const a = Math.PI * (k / 12), cx = Math.cos(a) * (rx + 0.9);
-      ctx.beginPath(); ctx.moveTo(cx, bandY - 1.4 + Math.sin(a) * ry); ctx.lineTo(cx, bandY + 1.4 + Math.sin(a) * (ry + 1.6)); ctx.stroke();
-    }
-    // помпон: пушистый, пружинит
-    const pb = (s.running || s.st === 'walk' ? Math.sin(s.ph + 1.2) * 1.4 : 0) + (air ? -1.6 : 0);
-    const px = 1.2, py = -R - 5.2 + pb, pr = 3.4;
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath(); ctx.ellipse(-R * 0.38, (bandY + top) / 2 - 0.5, 3, 1.4, -0.45, 0, 6.283); ctx.fill();
+    ctx.restore();
+    // отворот: сплошная полоса, изогнутая по голове
+    const bx0 = rx + 0.9, t0 = bandY - 1.3, b0 = bandY + 1.9, N = 18;
+    const fg = ctx.createLinearGradient(0, t0, 0, b0 + ry + 1);
+    fg.addColorStop(0, '#fff1f4'); fg.addColorStop(1, '#ffc9d3');
+    ctx.fillStyle = fg;
     ctx.beginPath();
-    for (let k = 0; k <= 14; k++) { const a = k / 14 * 6.283, rr = pr + (k % 2 ? 0.7 : 0); k ? ctx.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr) : ctx.moveTo(px + rr, py); }
-    const pg = ctx.createRadialGradient(px - 1.4, py - 1.6, 0.5, px, py, pr + 1);
-    pg.addColorStop(0, '#ffffff'); pg.addColorStop(1, '#dbe4f8');
-    ctx.fillStyle = pg; ctx.fill();
-    ctx.strokeStyle = OUT; ctx.lineWidth = 0.8; ctx.stroke();
+    for (let k = 0; k <= N; k++) { const a = Math.PI - Math.PI * k / N; const x = Math.cos(a) * bx0, y = t0 + Math.sin(a) * ry; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    for (let k = 0; k <= N; k++) { const a = Math.PI * k / N; ctx.lineTo(Math.cos(a) * bx0, b0 + Math.sin(a) * (ry + 0.7)); }
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(205,85,115,0.55)'; ctx.lineWidth = 0.8; ctx.stroke();
+    // резинка: вертикальные рубчики
+    ctx.strokeStyle = 'rgba(225,95,125,0.35)'; ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let k = 1; k < 13; k++) { const a = Math.PI * k / 13, x = Math.cos(a) * bx0; ctx.moveTo(x, t0 + Math.sin(a) * ry + 0.4); ctx.lineTo(x, b0 + Math.sin(a) * (ry + 0.7) - 0.4); }
+    ctx.stroke();
+    // помпон: мягкий пушистый шарик
+    const pb = (s.running || s.st === 'walk' ? Math.sin(s.ph + 1.2) * 1.3 : 0) + (air ? -1.5 : 0);
+    const px = 1, py = top - 1.6 + pb, pr = 3.7;
+    const pg = ctx.createRadialGradient(px - 1.3, py - 1.4, 0.4, px, py, pr + 0.6);
+    pg.addColorStop(0, '#ffffff'); pg.addColorStop(0.7, '#f4f7ff'); pg.addColorStop(1, '#d3ddf3');
+    ctx.fillStyle = pg;
+    ctx.beginPath(); ctx.arc(px, py, pr, 0, 6.283); ctx.fill();
+    ctx.strokeStyle = 'rgba(112,142,200,0.6)'; ctx.lineWidth = 0.7; ctx.stroke();
+    // ворсинки по краю
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283 + 0.4; ctx.beginPath(); ctx.arc(px + Math.cos(a) * (pr - 0.9), py + Math.sin(a) * (pr - 0.9), 0.9, 0, 6.283); ctx.fill(); }
     ctx.restore();
   }
   function drawMan(s, t) {
@@ -665,6 +679,8 @@ const FX = (() => {
     const behind = hanging || Math.sin(A) < -0.35;
     let lowHand = [top[0] + Math.cos(A) * 7.5, top[1] + Math.sin(A) * 7.5];
     if (behind) drawShovel(top, A, s.carry);
+    const waving = s.wave > 0 || s.st === 'drag';
+    if (waving && !hanging) { const wv = Math.sin(t * 0.03); arm(by, R, -R - 5.5, by - 8 + wv * 3); }
 
     // тело-шарик с контуром
     const g = ctx.createRadialGradient(-R * 0.35, by - R * 0.4, 2, 0, by, R + 1.5);
@@ -711,13 +727,11 @@ const FX = (() => {
     drawHat(R, by, t, s, air);
 
     // ручки-лапки
-    const waving = s.wave > 0 || s.st === 'drag';
     if (hanging) {
       arm(by, R, -3.2, by - R - 9); arm(by, R, 3.2, by - R - 9);
     } else {
       if (!behind) drawShovel(top, A, s.carry);
-      if (waving) { const wv = Math.sin(t * 0.03); arm(by, R, -R - 5, by - 7 + wv * 3); }
-      else arm(by, R, top[0], top[1]);
+      if (!waving) arm(by, R, top[0], top[1]);
       arm(by, R, lowHand[0], lowHand[1]);
     }
     ctx.restore();
