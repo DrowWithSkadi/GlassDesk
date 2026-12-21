@@ -130,6 +130,8 @@ const FX = (() => {
     const moved = Math.abs(x - m.x) + Math.abs(y - m.y) > 0.5;
     m.vx = (x - m.x) / dtm * 33; m.vy = (y - m.y) / dtm * 33;
     if (moved) { m.mt = now; m.dist = (m.dist || 0) + Math.hypot(x - m.x, y - m.y); }
+    (m.hist || (m.hist = [])).push([now, x, y]);
+    while (m.hist.length && now - m.hist[0][0] > 320) m.hist.shift();
     m.x = x; m.y = y; m.t = now;
     if (SM.drag) { SM.drag.x = x; SM.drag.y = y; }
   }
@@ -335,8 +337,26 @@ const FX = (() => {
       }
       case 'land':
         s.A = lerp(s.A, A0, 0.15);
+        // первый раз после запуска (комп только включили) — машет и здоровается
+        if (s.t > 10 && p && !SM.greeted) { SM.greeted = true; setState(s, 'greet'); say(s, 'Привет!', 120); break; }
         if (s.t > 10) think(s, p);
         break;
+      case 'greet':
+        s.A = lerp(s.A, A0, 0.15); s.happy = 1; s.wave = Math.max(s.wave, 2); s.dir = s.dir || 1;
+        if (s.t > 160) { s.wave = 0; think(s, p); }
+        break;
+      case 'scare': {
+        // резко подвели курсор и ткнули — пугается и подпрыгивает
+        const u = Math.min(1, s.t / 20);
+        s.A = lerp(s.A, 1.75, 0.25);
+        s.lean = Math.sin(s.t * 1.4) * 0.05;
+        if (u < 1) s.hop = Math.sin(u * Math.PI) * 22;
+        else {
+          if (!s.scLand) { s.scLand = 1; s.hop = 0; s.sq = 0.24; puff(s.x, s.y, 6); }
+          if (s.t > 62) { s.scLand = 0; s.lean = 0; if (p) think(s, p); else setState(s, 'ground'); }
+        }
+        break;
+      }
       case 'ground': {
         s.A = lerp(s.A, A0, 0.15);
         s.y = H - 2;
@@ -438,7 +458,7 @@ const FX = (() => {
         s.hop = Math.sin(u * Math.PI) * 30;
         s.spin = -s.dir * 6.283 * ease(clamp((u - 0.1) / 0.8, 0, 1));
         s.happy = 1;
-        if (u >= 1) { s.hop = 0; s.spin = 0; s.sq = 0.25; puff(s.x, s.y, 8); s.wave = 24; s.dizzy = 40; if (p) setState(s, 'land'); else setState(s, 'ground'); }
+        if (u >= 1) { s.hop = 0; s.spin = 0; s.sq = 0.25; puff(s.x, s.y, 8); s.dizzy = 40; if (p) setState(s, 'land'); else setState(s, 'ground'); }
         break;
       }
       case 'tired': {
@@ -454,7 +474,6 @@ const FX = (() => {
       case 'idle': default: {
         s.A = lerp(s.A, A0 + 0.12, 0.08); s.lean = lerp(s.lean, 0, 0.1);
         s.idle += dt;
-        if (near < 90 && s.wave <= 0 && Math.random() < 0.03 * dt) s.wave = 46;
         if (s.idle > 900) s.z += dt; else s.z = 0;
         if (near < 120) s.idle = 0;
         if (s.t > 50 && p) { const sn = snowiest(p); if (sn.h > 3.2 || Math.random() < 0.01 * dt) { s.z = 0; think(s, p); } }
@@ -593,68 +612,99 @@ const FX = (() => {
     ctx.stroke();
   }
   function emotionOf(s) {
+    if (s.st === 'scare') return 'scared';
     if (s.st === 'tired') return 'tired';
     if (s.z > 0) return 'sleep';
     if (s.dizzy > 0) return 'dizzy';
-    if (s.st === 'drag' || s.st === 'fall' || s.st === 'air') return 'scared';
-    if (s.st === 'hang') return 'joy';
-    if (s.st === 'flip' || s.st === 'jump') return 'wow';
+    if (s.st === 'greet' || s.st === 'hang') return 'joy';
+    if (s.st === 'drag' || s.st === 'fall' || s.st === 'air' || s.st === 'flip' || s.st === 'jump') return 'wow';
     if (s.st === 'pet') return 'love';
     if (s.st === 'shovel' && s.t > 2 && s.t < 31) return 'focus';
     if (s.happy > 0.5) return 'happy';
     return 'normal';
   }
-  function drawFace(s, t, by) {
+  // рот «говорит», пока висит облачко с фразой
+  const talk = (s, t) => (s.sayT > 0 ? 0.5 + 0.5 * Math.abs(Math.sin(t * 0.022)) : 1);
+  function drawFace(s, t, by, em) {
     const fx = 1.6 + s.look * 1.6, fy = by + 4.6 + s.lookY * 1;
-    const em = emotionOf(s), ex = 4.3, ey = fy - 2;
+    const ex = 4.3, ey = fy - 2, tk = talk(s, t);
     ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 1.25;
     let bl = 0.6;
     switch (em) {
-      case 'tired':
-        ctx.beginPath(); ctx.moveTo(fx - ex - 2.2, ey - 0.6); ctx.lineTo(fx - ex + 2, ey + 0.1); ctx.moveTo(fx + ex + 2.2, ey - 0.6); ctx.lineTo(fx + ex - 2, ey + 0.1); ctx.stroke();
-        ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(fx - ex, ey + 0.2, 1.5, 0, Math.PI); ctx.arc(fx + ex, ey + 0.2, 1.5, 0, Math.PI); ctx.fill();
-        ctx.lineWidth = 0.95; ctx.beginPath(); ctx.moveTo(fx - 2, fy + 2.6); ctx.quadraticCurveTo(fx - 1, fy + 1.8, fx, fy + 2.6); ctx.quadraticCurveTo(fx + 1, fy + 3.4, fx + 2, fy + 2.6); ctx.stroke();
-        ctx.fillStyle = 'rgba(120,190,255,0.9)'; // капелька пота
-        ctx.beginPath(); ctx.moveTo(fx + 10.5, by - 3); ctx.quadraticCurveTo(fx + 12.6, by + 1, fx + 10.5, by + 1.9); ctx.quadraticCurveTo(fx + 8.4, by + 1, fx + 10.5, by - 3); ctx.fill();
+      case 'tired': {
+        const droop = Math.sin(t * 0.0035) * 0.35; // веки тяжелеют в такт дыханию
+        ctx.beginPath(); ctx.moveTo(fx - ex - 2.2, ey - 0.6 + droop); ctx.lineTo(fx - ex + 2, ey + 0.1 + droop); ctx.moveTo(fx + ex + 2.2, ey - 0.6 + droop); ctx.lineTo(fx + ex - 2, ey + 0.1 + droop); ctx.stroke();
+        ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(fx - ex, ey + 0.2 + droop, 1.5, 0, Math.PI); ctx.arc(fx + ex, ey + 0.2 + droop, 1.5, 0, Math.PI); ctx.fill();
+        ctx.lineWidth = 0.95; const w = Math.sin(t * 0.006) * 0.4;
+        ctx.beginPath(); ctx.moveTo(fx - 2, fy + 2.6); ctx.quadraticCurveTo(fx - 1, fy + 1.8 + w, fx, fy + 2.6); ctx.quadraticCurveTo(fx + 1, fy + 3.4 - w, fx + 2, fy + 2.6); ctx.stroke();
+        // капелька пота стекает и появляется снова
+        const k = (t * 0.0007) % 1, dy = k * 5, da = k < 0.8 ? Math.min(1, k * 6) : (1 - k) * 5;
+        ctx.globalAlpha *= da; ctx.fillStyle = 'rgba(120,190,255,0.9)';
+        ctx.beginPath(); ctx.moveTo(fx + 10.5, by - 3 + dy); ctx.quadraticCurveTo(fx + 12.6, by + 1 + dy, fx + 10.5, by + 1.9 + dy); ctx.quadraticCurveTo(fx + 8.4, by + 1 + dy, fx + 10.5, by - 3 + dy); ctx.fill();
+        ctx.globalAlpha /= Math.max(da, 1e-3);
         bl = 0.4; break;
+      }
       case 'sleep':
         arcEye(fx - ex, ey, 1.9, false); arcEye(fx + ex, ey, 1.9, false);
-        ctx.fillStyle = '#e8536b'; ctx.beginPath(); ctx.ellipse(fx, fy + 2.4, 0.9, 0.75 + Math.sin(t * 0.004) * 0.25, 0, 0, 6.283); ctx.fill();
-        bl = 0.45; break;
+        ctx.fillStyle = '#e8536b'; ctx.beginPath(); ctx.ellipse(fx, fy + 2.4, 0.9, 0.75 + Math.sin(t * 0.004) * 0.3, 0, 0, 6.283); ctx.fill();
+        bl = 0.45 + Math.sin(t * 0.004) * 0.08; break;
       case 'dizzy':
-        ctx.lineWidth = 0.85; spiral(fx - ex, ey, 2.5, t * 0.012); spiral(fx + ex, ey, 2.5, t * 0.012 + 1);
+        ctx.lineWidth = 0.85; spiral(fx - ex, ey, 2.5, t * 0.014); spiral(fx + ex, ey, 2.5, t * 0.014 + 1);
         ctx.lineWidth = 0.95; ctx.beginPath(); ctx.moveTo(fx - 2.2, fy + 2.4);
-        for (let k = 1; k <= 4; k++) ctx.lineTo(fx - 2.2 + k * 1.1, fy + 2.4 + (k % 2 ? 0.8 : 0)); ctx.stroke();
+        for (let k = 1; k <= 4; k++) ctx.lineTo(fx - 2.2 + k * 1.1, fy + 2.4 + ((k + Math.floor(t * 0.01)) % 2 ? 0.8 : 0)); ctx.stroke();
         break;
-      case 'scared':
-        eyeOpen(fx - ex, ey, 2.5, 3.05, s.look); eyeOpen(fx + ex, ey, 2.5, 3.05, s.look);
-        ctx.fillStyle = '#e8536b'; ctx.beginPath(); ctx.ellipse(fx, fy + 2.8, 1.3, 1.75, 0, 0, 6.283); ctx.fill();
-        ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(fx - ex - 2, ey - 4.6); ctx.lineTo(fx - ex + 1.6, ey - 5.3); ctx.moveTo(fx + ex + 2, ey - 4.6); ctx.lineTo(fx + ex - 1.6, ey - 5.3); ctx.stroke();
-        break;
-      case 'joy': case 'wow':
-        if (em === 'joy') { ctx.lineWidth = 1.35; arcEye(fx - ex, ey, 2, true); arcEye(fx + ex, ey, 2, true); }
+      case 'scared': {
+        // глаза дрожат, рот «О»
+        const jx = Math.sin(t * 0.09) * 0.35, jy = Math.cos(t * 0.11) * 0.25;
+        eyeOpen(fx - ex + jx, ey + jy, 2.55, 3.1, s.look); eyeOpen(fx + ex + jx, ey + jy, 2.55, 3.1, s.look);
+        ctx.fillStyle = '#e8536b'; ctx.beginPath(); ctx.ellipse(fx, fy + 2.8, 1.35, 1.75 + Math.sin(t * 0.05) * 0.2, 0, 0, 6.283); ctx.fill();
+        ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(fx - ex - 2, ey - 4.4); ctx.lineTo(fx - ex + 1.6, ey - 5.3); ctx.moveTo(fx + ex + 2, ey - 4.4); ctx.lineTo(fx + ex - 1.6, ey - 5.3); ctx.stroke();
+        ctx.fillStyle = 'rgba(120,190,255,0.9)';
+        ctx.beginPath(); ctx.moveTo(fx - 10.5, by - 4); ctx.quadraticCurveTo(fx - 12.4, by - 0.5, fx - 10.5, by + 0.4); ctx.quadraticCurveTo(fx - 8.6, by - 0.5, fx - 10.5, by - 4); ctx.fill();
+        bl = 0.35; break;
+      }
+      case 'joy': case 'wow': {
+        if (em === 'joy') { ctx.lineWidth = 1.35; const b = Math.sin(t * 0.012) * 0.3; arcEye(fx - ex, ey + b, 2, true); arcEye(fx + ex, ey + b, 2, true); }
         else { eyeOpen(fx - ex, ey, 2.45, 2.9, s.look); eyeOpen(fx + ex, ey, 2.45, 2.9, s.look); }
-        mouthOpen(fx, fy + 1.3, 2.7, 3.6); bl = 0.85; break;
-      case 'love':
-        ctx.lineWidth = 1.35; arcEye(fx - ex, ey + 0.4, 2, false); arcEye(fx + ex, ey + 0.4, 2, false);
-        mouthOpen(fx, fy + 1.5, 2.2, 2.6); bl = 0.95; break;
-      case 'focus':
+        mouthOpen(fx, fy + 1.3, em === 'wow' ? 1.9 : 2.7, (em === 'wow' ? 3.2 : 3.6) * tk * (0.9 + 0.1 * Math.sin(t * 0.015))); bl = 0.85; break;
+      }
+      case 'love': {
+        const sq = Math.sin(t * 0.008) * 0.3; // жмурится от удовольствия
+        ctx.lineWidth = 1.35; arcEye(fx - ex, ey + 0.4 + sq, 2, false); arcEye(fx + ex, ey + 0.4 + sq, 2, false);
+        mouthOpen(fx, fy + 1.5, 2.2, 2.6 * tk * (0.85 + 0.15 * Math.sin(t * 0.008))); bl = 0.9 + Math.sin(t * 0.008) * 0.1; break;
+      }
+      case 'focus': {
+        const bb = Math.sin(t * 0.02) * 0.25;
         eyeOpen(fx - ex, ey + 0.3, 2.2, 2.4, s.look); eyeOpen(fx + ex, ey + 0.3, 2.2, 2.4, s.look);
-        ctx.lineWidth = 0.85; ctx.beginPath(); ctx.moveTo(fx - ex - 2, ey - 3.6); ctx.lineTo(fx - ex + 1.8, ey - 2.9); ctx.moveTo(fx + ex + 2, ey - 3.6); ctx.lineTo(fx + ex - 1.8, ey - 2.9); ctx.stroke();
-        // сосредоточенно высунул язычок
+        ctx.lineWidth = 0.85; ctx.beginPath(); ctx.moveTo(fx - ex - 2, ey - 3.6 + bb); ctx.lineTo(fx - ex + 1.8, ey - 2.9 + bb); ctx.moveTo(fx + ex + 2, ey - 3.6 + bb); ctx.lineTo(fx + ex - 1.8, ey - 2.9 + bb); ctx.stroke();
+        // сосредоточенно высунул язычок — шевелит им
+        const tw = Math.sin(t * 0.025) * 0.6;
         ctx.lineWidth = 0.95; ctx.beginPath(); ctx.moveTo(fx - 1.8, fy + 1.9); ctx.lineTo(fx + 1.8, fy + 1.9); ctx.stroke();
-        ctx.fillStyle = '#ff8fa0'; ctx.beginPath(); ctx.ellipse(fx + 0.9, fy + 2.6, 0.95, 0.9, 0, 0, Math.PI); ctx.fill();
+        ctx.fillStyle = '#ff8fa0'; ctx.beginPath(); ctx.ellipse(fx + 0.8 + tw, fy + 2.6, 0.95, 0.9, 0, 0, Math.PI); ctx.fill();
         break;
+      }
       case 'happy':
         if (s.blink > 0) { arcEye(fx - ex, ey, 1.9, false); arcEye(fx + ex, ey, 1.9, false); }
         else { ctx.lineWidth = 1.35; arcEye(fx - ex, ey, 2, true); arcEye(fx + ex, ey, 2, true); }
-        mouthOpen(fx, fy + 1.3, 2.5, 3.2); bl = 0.8; break;
+        mouthOpen(fx, fy + 1.3, 2.5, 3.2 * tk); bl = 0.8; break;
       default:
         if (s.blink > 0) { arcEye(fx - ex, ey, 1.9, false); arcEye(fx + ex, ey, 1.9, false); }
         else { eyeOpen(fx - ex, ey, 2.3, 2.75, s.look); eyeOpen(fx + ex, ey, 2.3, 2.75, s.look); }
-        mouthOpen(fx, fy + 1.4, 2.1, 2.6);
+        mouthOpen(fx, fy + 1.4, 2.1, 2.6 * tk);
     }
     blush(fx - 7.6, fy + 1.9, bl); blush(fx + 7.6, fy + 1.9, bl);
+  }
+  // смена эмоции — плавная: старое лицо тает, новое проявляется, шарик чуть «вздрагивает»
+  function faceWithFade(s, t, by) {
+    const em = emotionOf(s);
+    if (s.em === undefined) { s.em = em; s.emAt = -1e9; }
+    if (em !== s.em) { s.emPrev = s.em; s.em = em; s.emAt = t; s.sq = Math.max(s.sq || 0, 0.07); }
+    const u = clamp((t - s.emAt) / 160, 0, 1);
+    const a0 = ctx.globalAlpha;
+    if (u < 1 && s.emPrev) { ctx.globalAlpha = a0 * (1 - u); drawFace(s, t, by, s.emPrev); }
+    ctx.globalAlpha = a0 * (u < 1 ? u : 1); drawFace(s, t, by, em);
+    ctx.globalAlpha = a0;
+    return em;
   }
   function drawMan(s, t) {
     if (!artReady()) return;
@@ -670,9 +720,15 @@ const FX = (() => {
     const walking = s.st === 'walk' || (s.st === 'chase' && s.running);
     const step = walking ? Math.sin(s.ph) : 0;
     const bounce = walking ? Math.abs(Math.cos(s.ph)) * (s.running ? 3 : 1.8) : 0;
-    const breathe = s.st === 'idle' || s.st === 'pet' ? Math.sin(t * 0.003) * 0.6 : 0;
+    const breathe = air ? 0 : Math.sin(t * (s.z > 0 ? 0.002 : 0.003)) * (s.st === 'idle' || s.st === 'pet' || s.z > 0 ? 0.7 : 0.4);
     ctx.scale(SC, SC);
-    ctx.rotate(s.spin + s.lean * s.dir + step * 0.04);
+    const emNow = s.em;
+    let wob = 0;
+    if (emNow === 'dizzy') wob = Math.sin(t * 0.012) * 0.09;
+    else if (emNow === 'love') wob = Math.sin(t * 0.006) * 0.06;
+    else if (emNow === 'joy') wob = Math.sin(t * 0.016) * 0.04;
+    if (emNow === 'scared') ctx.translate(Math.sin(t * 0.13) * 0.45, 0); // дрожит
+    ctx.rotate(s.spin + s.lean * s.dir + step * 0.04 + wob);
     let sq = s.sq;
     if (!air) { const room = s.y - hop - 3, need = 48 * SC; if (room < need) sq = Math.max(sq, Math.min(0.4, 1 - room / need)); }
     ctx.scale(s.dir * (1 + sq * 0.7), 1 - sq);
@@ -695,10 +751,17 @@ const FX = (() => {
     const twoHands = s.st === 'shovel' && s.t > 3 && s.t < 44;
 
     // тело — снежный шарик из рисунка
-    spr('body', 0, by);
-    drawFace(s, t, by);
+    // тело «дышит»: чуть растягивается и сжимается
+    const bs = 1 + Math.sin(t * 0.003) * (air ? 0 : 0.012);
+    spr('body', 0, by, 0, 2 - bs, bs);
+    faceWithFade(s, t, by);
     drawHat(R, by, t, s, air);
-    if (waving && !hanging) { const wv = Math.sin(t * 0.03); paw(-R - 3.2, by - 1 + wv * 2.5, false, -0.6 + wv * 0.3); }
+    if (waving && !hanging) {
+      // машет лапкой над головой — по дуге от плеча
+      const ang = -2.25 + Math.sin(t * 0.017) * 0.42, rr = R * 1.22;
+      paw(-2 + Math.cos(ang) * rr, by + 1 + Math.sin(ang) * rr, false, ang + 1.9);
+    }
+    if (s.st === 'scare') paw(-R - 0.5, by - 5 + Math.sin(t * 0.13) * 0.5, false, -0.9); // лапки вверх от испуга
 
     // лапки
     if (hanging) {
@@ -707,7 +770,11 @@ const FX = (() => {
       if (!behind) drawShovel(top, A, s.carry);
       if (!waving) {
         if (twoHands) paw(top[0] + Math.cos(A) * 6.5, top[1] + Math.sin(A) * 6.5, false, A, 0.92);
-        else paw(-R + 1.0, by + 6.6, false, 0.35);
+        else if (s.st !== 'scare') {
+          // свободная лапка качается в такт шагам и дыханию
+          const sw = walking ? -step * 1.8 : Math.sin(t * 0.003) * 0.4;
+          paw(-R + 1.0 + sw, by + 6.6 - Math.abs(sw) * 0.3, false, 0.35 + sw * 0.12);
+        }
       }
       paw(top[0], top[1] + 0.8, true, -0.25);
     }
@@ -772,6 +839,13 @@ const FX = (() => {
       const hop = s.hop || 0;
       if (e.clientX < s.x - 18 * SC || e.clientX > s.x + 18 * SC || e.clientY < s.y - 50 * SC - hop || e.clientY > s.y + 3) return;
       e.preventDefault(); e.stopPropagation();
+      // курсор резко подлетел и сразу клик — пугается
+      const hs = (SM.mouse.hist || []).filter((q) => performance.now() - q[0] < 230);
+      const fast = hs.length > 1 && Math.hypot(e.clientX - hs[0][1], e.clientY - hs[0][2]) > 170;
+      if (fast && !['fall', 'drag', 'air', 'jump', 'flip', 'scare', 'crouch'].includes(s.st)) {
+        s.petT = 0; s.grabT = 0; s.grabCool = 90; s.carry = 0; s.z = 0; s.idle = 0; s.hop = 0; s.scLand = 0;
+        setState(s, 'scare'); say(s, 'Ай!', 45); puff(s.x, s.y, 4); SM.eatUp = true; return;
+      }
       SM.drag = { x: e.clientX, y: e.clientY, dx: e.clientX - s.x, dy: e.clientY - s.y, at: performance.now(), sx: e.clientX, sy: e.clientY, prev: s.st };
       SM.dragPid = s.pid;
       s.carry = 0; s.z = 0; s.idle = 0;
