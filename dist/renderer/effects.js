@@ -217,8 +217,8 @@ const FX = (() => {
       // кидаем снег к ближнему краю: стоим так, чтобы край был за спиной
       const throwRight = (b - sn.x) < (sn.x - a);
       let dir = throwRight ? -1 : 1;
-      let sx = sn.x - dir * 21 * SC;
-      if (sx < a || sx > b) { dir = -dir; sx = sn.x - dir * 21 * SC; }
+      let sx = sn.x - dir * 27 * SC;
+      if (sx < a || sx > b) { dir = -dir; sx = sn.x - dir * 27 * SC; }
       s.tx = clamp(sx, a, b); s.wantDir = dir; s.idle = 0;
       setState(s, Math.abs(s.tx - s.x) > 3 ? 'walk' : 'turn');
       return;
@@ -237,7 +237,7 @@ const FX = (() => {
   }
 
   function scoop(s, p) {
-    const tip = s.x + s.dir * 21 * SC, k = binOf(p, tip);
+    const tip = s.x + s.dir * 27 * SC, k = binOf(p, tip);
     let got = 0;
     for (let d = -4; d <= 4; d++) {
       const j = k + d; if (j < 0 || j >= p.nb) continue;
@@ -284,7 +284,7 @@ const FX = (() => {
     s.lookY = lerp(s.lookY, near < 140 ? clamp((m.y - (s.y - 24)) / 60, -1, 1) : (s.st === 'idle' && Math.sin(t * 0.0005) > 0.85 ? -1 : 0), 0.12);
     s.happy = lerp(s.happy, near < 70 || ['boop', 'flip', 'chase', 'pet', 'hang'].includes(s.st) ? 1 : 0, 0.12);
 
-    const A0 = 0.95; // лопата в руке при ходьбе
+    const A0 = 0.8; // лопата в руке при ходьбе
 
     /* ---- реакции на мышку ---- */
     const calm = ['walk', 'turn', 'shovel', 'idle', 'land', 'chase', 'pet', 'reach'].includes(s.st);
@@ -368,8 +368,8 @@ const FX = (() => {
       case 'shovel': {
         // копнуть → поднять → бросить через плечо → вернуть лопату
         const f = s.t;
-        if (f < 12) { const u = ease(f / 12); s.A = lerp(A0, 0.82, u); s.lean = lerp(0, 0.2, u); }
-        else if (f < 24) { if (!s.scooped) { scoop(s, p); s.scooped = true; } const u = ease((f - 12) / 12); s.A = lerp(0.82, -0.35, u); s.lean = lerp(0.2, -0.04, u); }
+        if (f < 12) { const u = ease(f / 12); s.A = lerp(A0, 0.66, u); s.lean = lerp(0, 0.2, u); }
+        else if (f < 24) { if (!s.scooped) { scoop(s, p); s.scooped = true; } const u = ease((f - 12) / 12); s.A = lerp(0.66, -0.35, u); s.lean = lerp(0.2, -0.04, u); }
         else if (f < 31) { const u = ease((f - 24) / 7); s.A = lerp(-0.35, -2.35, u); s.lean = lerp(-0.04, -0.16, u); if (f >= 27 && !s.flung) { fling(s, p); s.flung = true; s.sq = 0.1; } }
         else if (f < 46) { const u = ease((f - 31) / 15); s.A = lerp(-2.35, A0, u); s.lean = lerp(-0.16, 0, u); }
         else { s.scooped = s.flung = false; if (s.t > 46 + rnd(2, 12)) think(s, p); }
@@ -564,7 +564,7 @@ const FX = (() => {
 
     // лопата (за комочком, если поднята за спину; когда висит на курсоре — болтается за спиной)
     const hanging = s.st === 'hang';
-    const hand = hanging ? { x: -7, y: by + 5 } : { x: 10, y: by + 3 };
+    const hand = hanging ? { x: -7, y: by + 5 } : { x: 13.5, y: by + 6.5 };
     const SA = hanging ? 1.95 + Math.sin(t * 0.01) * 0.1 : s.A;
     const L = 20, ex = hand.x + Math.cos(SA) * L, ey = hand.y + Math.sin(SA) * L;
     const drawShovel = () => {
@@ -590,14 +590,11 @@ const FX = (() => {
       ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-2.4, by - R - 8.5, 2.3, 0, 6.283); ctx.arc(2.4, by - R - 8.5, 2.3, 0, 6.283); ctx.fill();
     } else limb(-R + 2, by + 1, waving ? -R - 4 + wv * 1.5 : -R - 2.5 - run * 0.5, waving ? by - 9 + wv * 3 : by + 6 - run, 4.2);
 
-    // сам комочек: пушистый, с мягкой тенью
-    fluff(0, by, R, t);
+    // сам комочек: простой гладкий шарик с мягкой тенью
+    ctx.beginPath(); ctx.arc(0, by, R + 0.5, 0, 6.283);
     const g = ctx.createRadialGradient(-4, by - 5, 2, 0, by, R + 2);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.65, '#f3f6ff'); g.addColorStop(1, '#cfdcf6');
-    ctx.fillStyle = g; ctx.shadowColor = 'rgba(150,180,240,0.45)'; ctx.shadowBlur = 4; ctx.fill(); ctx.shadowBlur = 0;
-    // блик и пара пушинок
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.beginPath(); ctx.ellipse(-4.5, by - 6, 3.2, 2, -0.5, 0, 6.283); ctx.fill();
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.7, '#f4f7ff'); g.addColorStop(1, '#d6e1f7');
+    ctx.fillStyle = g; ctx.shadowColor = 'rgba(150,180,240,0.4)'; ctx.shadowBlur = 4; ctx.fill(); ctx.shadowBlur = 0;
 
     // мордашка (чуть повёрнута туда, куда он смотрит)
     const fx = 2.2 + s.look * 1.6, fy = by + 1 + s.lookY * 1.2;
@@ -616,10 +613,8 @@ const FX = (() => {
       ctx.beginPath(); ctx.arc(fx - 3.6, fy - 1.4, 1.6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
       ctx.beginPath(); ctx.arc(fx + 3.6, fy - 1.4, 1.6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
     } else {
-      const eh = scared ? 2.4 : 2.1;
-      ctx.beginPath(); ctx.ellipse(fx - 3.6, fy - 2, 1.6, eh, 0, 0, 6.283); ctx.ellipse(fx + 3.6, fy - 2, 1.6, eh, 0, 0, 6.283); ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath(); ctx.arc(fx - 3.1, fy - 2.8, 0.65, 0, 6.283); ctx.arc(fx + 4.1, fy - 2.8, 0.65, 0, 6.283); ctx.fill();
+      const eh = scared ? 2 : 1.6;
+      ctx.beginPath(); ctx.ellipse(fx - 3.6, fy - 1.6, 1.4, eh, 0, 0, 6.283); ctx.ellipse(fx + 3.6, fy - 1.6, 1.4, eh, 0, 0, 6.283); ctx.fill();
     }
     // румянец
     ctx.fillStyle = `rgba(255,140,170,${0.45 + 0.3 * s.happy})`;
@@ -632,6 +627,27 @@ const FX = (() => {
     else if (sleeping) { ctx.beginPath(); ctx.arc(fx, fy + 2, 0.8, 0, 6.283); ctx.fill(); }
     else if (s.happy > 0.5) { ctx.fillStyle = '#ff6b8a'; ctx.beginPath(); ctx.arc(fx, fy + 1.2, 2, 0, Math.PI); ctx.fill(); }
     else { ctx.beginPath(); ctx.moveTo(fx - 1.6, fy + 1.4); ctx.quadraticCurveTo(fx - 0.8, fy + 2.6, fx, fy + 1.6); ctx.quadraticCurveTo(fx + 0.8, fy + 2.6, fx + 1.6, fy + 1.4); ctx.stroke(); }
+
+    // шапочка с помпоном: сидит чуть набок, помпон пружинит при ходьбе и прыжках
+    {
+      const hx = 0.5 + s.look * 0.6, hyy = by - R + 3.2;
+      const tilt = -0.18 + (air ? Math.sin(t * 0.02) * 0.08 : 0);
+      ctx.save(); ctx.translate(hx, hyy); ctx.rotate(tilt);
+      ctx.fillStyle = '#ff5f78';
+      ctx.beginPath(); ctx.moveTo(-10.5, 1.5); ctx.bezierCurveTo(-10, -9, 10, -9, 10.5, 1.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath(); ctx.ellipse(-4, -3.5, 3, 2, -0.4, 0, 6.283); ctx.fill();
+      // отворот
+      ctx.fillStyle = '#ffd5dc';
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-11.5, -0.5, 23, 4.2, 2.1) : ctx.rect(-11.5, -0.5, 23, 4.2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,95,120,0.35)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); for (let k = -9; k <= 9; k += 3) { ctx.moveTo(k, 0.3); ctx.lineTo(k, 2.9); } ctx.stroke();
+      // помпон
+      const pb = (s.running || s.st === 'walk' ? Math.sin(s.ph + 1) * 1.3 : 0) + (air ? -1.5 : 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(1.5, -8.2 + pb, 3.1, 0, 6.283); ctx.fill();
+      ctx.restore();
+    }
 
     // передняя ручка держит лопату
     if (!hanging) {
