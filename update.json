@@ -1,8 +1,8 @@
 {
-  "version": "2.3.3",
-  "notes": "Починили шапочку Снежка (была дырка), мягкий помпон, круглые ладошки.",
+  "version": "2.4.0",
+  "notes": "Снежок по твоему рисунку: большая вязаная шапка с помпоном-облачком, лапки-шарики, ножки-овалы, опирается на лопату.",
   "exe": "GlassDesk.exe",
-  "sha256": "51098f6b17d835b00fe691ba4b5ca810c6d19321bc9b72311f9f6698d6ed710f",
+  "sha256": "59666bac5ca5507ba9ccc6c47721f91db5293c93e28bdbe5a9ac6c87a32aca32",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"
