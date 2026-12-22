@@ -22,6 +22,7 @@
     dockHover: () => {},
     deskInteractive: () => {},
     setHitRects: (rects) => inv('set_hit_rects', { rects }),
+    dockBackdrop: (r) => inv('dock_backdrop', { rect: r }),
     dockLaunch: (id) => inv('dock_launch', { id }),
     dockContext: (id) => inv('dock_context', { id: id || null }),
     dockAdd: (paths) => inv('dock_add', { paths }),

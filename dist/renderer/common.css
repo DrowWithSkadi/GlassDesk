@@ -4,15 +4,16 @@
 :root {
   --blur: 14px; --tint: .14; --shine: .75; --light: 1; --sat: 1.7; --radius: 28px;
   --tintc: 255, 255, 255;
-  --fg: #fff; --fg2: rgba(255, 255, 255, .72); --fg3: rgba(255, 255, 255, .45);
+  --fg: #fff; --fg2: rgba(255, 255, 255, .76); --fg3: rgba(255, 255, 255, .56);
   --tsh: 0 1px 2px rgba(0, 0, 0, .22);
-  --accent: #ff9f0a; --red: #ff453a; --blue: #0a84ff; --green: #30d158;
+  --ac: 186, 220, 245; --accent: rgb(var(--ac)); --ink: #10151c; --red: #ff6961;
+  --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.3, 1.25, .4, 1);
   --font: 'Inter', 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
 }
 @property --gx { syntax: '<percentage>'; inherits: true; initial-value: 28%; }
-:root.st-clear { --tsh: 0 1px 2px rgba(0, 0, 0, .45), 0 0 12px rgba(0, 0, 0, .3); }
+:root.st-clear { --tsh: 0 1px 2px rgba(0, 0, 0, .35); }
 .st-clear .g-tint { background: linear-gradient(180deg, rgba(0, 0, 0, calc(var(--shade, .08) * .4)), rgba(0, 0, 0, var(--shade, .08))), rgba(var(--tintc), var(--tint)); }
-:root.st-light { --tintc: 255, 255, 255; --fg: #111114; --fg2: rgba(0, 0, 0, .6); --fg3: rgba(0, 0, 0, .38); --tsh: none; --red: #ff3b30; }
+:root.st-light { --tintc: 255, 255, 255; --fg: #111114; --fg2: rgba(0, 0, 0, .6); --fg3: rgba(0, 0, 0, .38); --tsh: none; --red: #d70015; --ac: 32, 92, 140; --ink: #fff; }
 :root.st-dark { --tintc: 18, 18, 22; }
 
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
@@ -74,5 +75,5 @@ button { font-family: inherit; }
 .lens-edge.st-clear .g-tint { background: linear-gradient(rgba(0, 0, 0, var(--shade, .22)), rgba(0, 0, 0, var(--shade, .22))), rgba(var(--tintc), var(--tint)); }
 .lens-edge .g-shine { background: none;
   box-shadow: inset 0 0 0 .6px rgba(255, 255, 255, calc(var(--shine) * .26)), inset 1.2px 1.5px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .9)), inset -1px -1.3px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .5)); }
-.lens-edge .g-shine::before { opacity: .45; }
+.lens-edge .g-shine::before { opacity: .35; }
 .g-svg { position: absolute; width: 0; height: 0; pointer-events: none; overflow: hidden; }

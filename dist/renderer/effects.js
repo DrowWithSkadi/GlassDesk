@@ -21,71 +21,84 @@ const FX = (() => {
 
   /* ---------- Снег с оседанием ---------- */
   const flake = (top) => ({ x: rnd(0, W), y: top ? rnd(-40, -5) : rnd(0, H), r: rnd(0.8, 3.1), s: rnd(0.45, 1.25), w: rnd(0, 6.28), o: rnd(0.4, 0.95) });
+  /* Сугроб лежит по настоящему контуру виджета, вместе со скруглением: у него есть «земля» (ground) и толщина снега
+     по нормали к краю. Форма зависит только от самого виджета (id), поэтому не меняется от мышки и одинакова при каждом запуске. */
+  const EDGE = 1.12;                                   // до какого угла (рад) снег заходит на скругление
+  const ground = (r, lx) => { const R = r.rad, d = lx < R ? R - lx : lx > r.w - R ? lx - (r.w - R) : 0; return d > 0 ? R - Math.sqrt(Math.max(0, R * R - d * d)) : 0; };
+  const slopeAt = (r, lx) => { const R = r.rad, d = lx < R ? R - lx : lx > r.w - R ? lx - (r.w - R) : 0; return Math.asin(Math.min(1, d / R)); };
+  const taper = (th) => (th >= EDGE ? 0 : Math.cos(th / EDGE * Math.PI / 2) ** 0.85);
+  const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
+  function seedPile(id, w, nb) {
+    const q = hash(id), a = (q % 628) / 100, b = ((q >> 9) % 628) / 100, h = new Float32Array(nb);
+    for (let k = 0; k < nb; k++) { const x = (k + 0.5) * w / nb; h[k] = 5.4 + 1.9 * Math.sin(x * 0.021 + a) + 1.1 * Math.sin(x * 0.053 + b); }
+    return h;
+  }
   function pileFor(r) {
     let p = st.piles.get(r.id);
-    const nb = Math.max(4, Math.round(r.w / 4));
-    if (!p || p.nb !== nb) {
-      // сразу лежит тонкий слой снега, дальше он подрастает от снежинок
-      p = { nb, h: new Float32Array(nb) };
-      const s1 = Math.random() * 6, s2 = Math.random() * 6;
-      for (let k = 0; k < nb; k++) p.h[k] = Math.max(1.5, 5 + 2.6 * Math.sin(k * 0.19 + s1) + 1.3 * Math.sin(k * 0.57 + s2) + Math.random() * 0.8);
-      st.piles.set(r.id, p);
+    const nb = Math.max(8, Math.round(r.w / 4));
+    if (!p) { p = { nb, h: seedPile(r.id, r.w, nb), a: 0, age: hash(r.id) % 5, dirty: true, seed: (hash(r.id) % 100) / 10 }; st.piles.set(r.id, p); }
+    else if (p.nb !== nb) { // виджет стал другого размера — тот же снег растягивается, а не насыпается заново
+      const o = p.h, h = new Float32Array(nb);
+      for (let k = 0; k < nb; k++) { const u = k / (nb - 1) * (p.nb - 1), i = Math.floor(u), f = u - i; h[k] = o[i] * (1 - f) + (o[i + 1] ?? o[i]) * f; }
+      p.nb = nb; p.h = h; p.dirty = true;
     }
+    if (p.r && p.r.w !== r.w) p.dirty = true;
     p.r = r; p.seen = true;
     return p;
   }
   function deposit(p, x, size) {
-    const r = p.r, rad = Math.min(r.rad, r.w / 3);
-    const lx = x - r.x;
-    if (lx < rad * 0.55 || lx > r.w - rad * 0.55) return false;
+    const r = p.r, lx = x - r.x, th = slopeAt(r, lx);
+    if (th > EDGE * 0.85) return false;
     const i = Math.min(p.nb - 1, Math.max(0, Math.floor(lx / r.w * p.nb)));
-    const maxH = 15 * (cfg.snowPile ?? 1);
-    // край виджета: снег тоньше у скруглённых углов
-    const edge = Math.min(lx, r.w - lx) / (rad + 10);
-    const cap = maxH * Math.min(1, 0.35 + edge * 0.65);
+    const cap = 14 * (cfg.snowPile ?? 1);
     if (p.h[i] >= cap) return true;
-    const add = size * 1.6;
-    for (let d = -3; d <= 3; d++) {
-      const j = i + d; if (j < 0 || j >= p.nb) continue;
-      p.h[j] = Math.min(cap, p.h[j] + add * Math.exp(-d * d / 3));
-    }
+    const add = size * 0.55;
+    for (let d = -5; d <= 5; d++) { const j = i + d; if (j < 0 || j >= p.nb) continue; p.h[j] = Math.min(cap, p.h[j] + add * Math.exp(-d * d / 9)); }
     return true;
+  }
+  const PX = 14, PY = 26;                              // поля картинки сугроба
+  function renderPile(p) {
+    const r = p.r, n = p.nb, h = p.h, bw = r.w / n, R = r.rad;
+    const cw = Math.ceil((r.w + PX * 2) * dpr), ch = Math.ceil((PY + R + 10) * dpr);
+    const c = p.cv || (p.cv = document.createElement('canvas'));
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, cw, ch); x.setTransform(dpr, 0, 0, dpr, PX * dpr, PY * dpr);
+    const hAt = (lx) => { const u = Math.max(0, Math.min(n - 1, lx / bw - 0.5)), i = Math.floor(u), f = u - i; return h[i] * (1 - f) + h[Math.min(n - 1, i + 1)] * f; };
+    // точки вдоль края: левое скругление, прямая часть, правое скругление → [x, y, нормаль, толщина]
+    const pts = [], add = (lx, ly, th, sg) => pts.push([lx, ly, Math.sin(th) * sg, -Math.cos(th), Math.max(0, hAt(lx)) * taper(th)]);
+    for (let k = 0; k < 9; k++) { const th = EDGE * (1 - k / 9); add(R - R * Math.sin(th), R - R * Math.cos(th), th, -1); }
+    const m = Math.max(2, Math.round((r.w - 2 * R) / 7));
+    for (let k = 0; k <= m; k++) add(R + (r.w - 2 * R) * k / m, 0, 0, 1);
+    for (let k = 1; k <= 9; k++) { const th = EDGE * k / 9; add(r.w - R + R * Math.sin(th), R - R * Math.cos(th), th, 1); }
+    let mx = 0; for (const q of pts) mx = Math.max(mx, q[4]);
+    if (mx < 0.35) { p.empty = true; return; }
+    p.empty = false;
+    const up = pts.map(([a, b, nx, ny, t]) => [a + nx * t, b + ny * t]);
+    // снизу снег чуть заходит на стекло мягкой волной
+    const lo = pts.map(([a, b, nx, ny, t]) => { const s = Math.min(1, t / 4) * (1.5 + 0.9 * Math.sin(a * 0.045 + p.seed) + 0.5 * Math.sin(a * 0.11 + p.seed * 2)); return [a - nx * s, b - ny * s]; });
+    const curve = (q, first) => { first ? x.moveTo(q[0][0], q[0][1]) : x.lineTo(q[0][0], q[0][1]); for (let k = 1; k < q.length - 1; k++) x.quadraticCurveTo(q[k][0], q[k][1], (q[k][0] + q[k + 1][0]) / 2, (q[k][1] + q[k + 1][1]) / 2); x.lineTo(q[q.length - 1][0], q[q.length - 1][1]); };
+    const body = () => { x.beginPath(); curve(up, true); curve([...lo].reverse(), false); x.closePath(); };
+    x.save(); x.shadowColor = 'rgba(12,22,44,0.34)'; x.shadowBlur = 5 * dpr; x.shadowOffsetY = 2 * dpr; body(); x.fillStyle = '#e9f0fb'; x.fill(); x.restore();
+    const g = x.createLinearGradient(0, -mx, 0, Math.max(4, R * 0.5));
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#f3f7fe'); g.addColorStop(1, '#cfdcf0');
+    body(); x.fillStyle = g; x.fill();
+    x.save(); body(); x.clip(); // мягкая тень у стекла и светлая кромка сверху — снег выглядит объёмным
+    x.lineWidth = 3; x.strokeStyle = 'rgba(150,176,214,0.28)'; x.beginPath(); curve(lo, true); x.stroke();
+    x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,255,255,0.95)'; x.beginPath(); curve(up, true); x.stroke();
+    x.restore();
   }
   function drawPiles() {
     for (const [id, p] of st.piles) {
       if (!p.seen) { st.piles.delete(id); continue; }
-      p.seen = false;
-      const r = p.r;
-      // сглаживание сугроба
+      p.seen = false; p.age++;
       const h = p.h, n = p.nb;
-      for (let k = 1; k < n - 1; k++) h[k] = h[k] * 0.98 + (h[k - 1] + h[k + 1]) * 0.01;
-      // края виджета — сугроб плавно сходит на нет у скруглений
-      const fade = Math.max(2, Math.round(r.rad * 0.6 / (r.w / n)));
-      for (let k = 0; k < fade && k < n; k++) { const f = (k / fade) ** 0.7; h[k] = Math.min(h[k], h[Math.min(n - 1, fade)] * f); h[n - 1 - k] = Math.min(h[n - 1 - k], h[Math.max(0, n - 1 - fade)] * f); }
-      let maxv = 0; for (let k = 0; k < n; k++) if (h[k] > maxv) maxv = h[k];
-      if (maxv < 0.4) continue;
-      const bw = r.w / n, top = r.y + 1.5;
-      ctx.beginPath();
-      const x0 = r.x + r.rad * 0.35, x1 = r.x + r.w - r.rad * 0.35;
-      ctx.moveTo(x0, top + 1);
-      for (let k = 0; k < n; k++) {
-        const x = r.x + (k + 0.5) * bw;
-        if (x < x0 || x > x1) continue;
-        ctx.lineTo(x, top - h[k]);
-      }
-      ctx.lineTo(x1, top + 1);
-      // свисающий краешек снега на стекло
-      ctx.quadraticCurveTo((x0 + x1) / 2, top + 3.5, x0, top + 1);
-      ctx.closePath();
-      const g = ctx.createLinearGradient(0, top - 12, 0, top);
-      g.addColorStop(0, 'rgba(255,255,255,0.98)'); g.addColorStop(1, 'rgba(222,232,255,0.95)');
-      ctx.fillStyle = g;
-      ctx.shadowColor = 'rgba(160,190,255,0.55)'; ctx.shadowBlur = 6; ctx.shadowOffsetY = 1;
-      ctx.fill();
-      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-      // блёстки
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      for (let k = 2; k < n - 2; k += 5) if (h[k] > 3 && ((k * 7 + ((performance.now() / 700) | 0)) % 9 === 0)) ctx.fillRect(r.x + k * bw, top - h[k] + 1, 1.2, 1.2);
+      if (p.age % 6 === 0) { for (let k = 0; k < n; k++) h[k] = h[k] * 0.96 + ((h[k - 1] ?? h[k]) + (h[k + 1] ?? h[k])) * 0.02; p.dirty = true; }
+      if (p.dirty || !p.cv) { p.dirty = false; renderPile(p); }
+      p.a = Math.min(1, p.a + 0.05);
+      if (p.empty) continue;
+      ctx.globalAlpha = p.a;
+      ctx.drawImage(p.cv, p.r.x - PX, p.r.y - PY, p.cv.width / dpr, p.cv.height / dpr);
+      ctx.globalAlpha = 1;
     }
   }
   function drawSnow(dt) {
@@ -102,7 +115,9 @@ const FX = (() => {
       if (settle && f.r > 1.2) {
         for (const p of piles) {
           const r = p.r;
-          if (py <= r.y && f.y > r.y && f.x > r.x && f.x < r.x + r.w) {
+          if (f.x <= r.x + r.rad * 0.12 || f.x >= r.x + r.w - r.rad * 0.12) continue;
+          const sy = surf(p, f.x);
+          if (py <= sy + 1 && f.y > sy) {
             if (deposit(p, f.x, f.r)) { Object.assign(f, flake(true)); break; }
           }
         }
@@ -140,7 +155,7 @@ const FX = (() => {
   const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
   const lerp = (a, b, u) => a + (b - a) * u;
   const binOf = (p, x) => clamp(Math.floor((x - p.r.x) / p.r.w * p.nb), 0, p.nb - 1);
-  const surf = (p, x) => p.r.y + 1.5 - p.h[binOf(p, x)];
+  const surf = (p, x) => { const lx = clamp(x - p.r.x, 0, p.r.w); return p.r.y + ground(p.r, lx) - p.h[binOf(p, x)] * taper(slopeAt(p.r, lx)); };
   const walk = (p) => { const m = p.r.rad * 0.35 + 16; return [p.r.x + m, p.r.x + p.r.w - m]; };
   function snowiest(p) {
     const [a, b] = walk(p); let best = 0, bx = (a + b) / 2;
@@ -248,6 +263,7 @@ const FX = (() => {
       const take = Math.min(p.h[j], 7 * Math.exp(-d * d / 6));
       p.h[j] -= take; got += take;
     }
+    p.dirty = true;
     s.carry = Math.min(1, got / 30);
     if (got > 0.5) puff(tip, surf(p, tip), 3, 1.2, 1.2);
   }

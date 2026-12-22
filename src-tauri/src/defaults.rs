@@ -38,10 +38,10 @@ pub fn types() -> Value {
 
 pub fn presets() -> Value {
     json!({
-        "apple":   { "name": "Apple",     "style": "clear", "lens": "edge", "blur": 0, "refraction": 50, "tint": 0, "shine": 55, "saturation": 108, "radius": 18, "noise": 0, "glare": 0, "shade": 22 },
+        "apple":   { "name": "Чистое",     "style": "clear", "lens": "edge", "blur": 0, "refraction": 50, "tint": 0, "shine": 55, "saturation": 108, "radius": 18, "noise": 0, "glare": 0, "shade": 22 },
         "atmo":    { "name": "Атмосфера", "style": "dark", "lens": "full",  "blur": 26, "refraction": 18, "tint": 26, "shine": 38,  "saturation": 110, "radius": 22, "noise": 14, "glare": 12 },
         "window":  { "name": "Окно",      "style": "clear", "lens": "full", "blur": 1,  "refraction": 70, "tint": 0,  "shine": 85,  "saturation": 110, "radius": 18, "noise": 0,  "glare": 60, "shade": 8 },
-        "liquid":  { "name": "iOS 26",    "style": "clear", "lens": "full", "blur": 12, "refraction": 60, "tint": 12, "shine": 80,  "saturation": 170, "radius": 28, "noise": 0,  "glare": 45 },
+        "liquid":  { "name": "Жидкое",    "style": "clear", "lens": "full", "blur": 12, "refraction": 60, "tint": 12, "shine": 80,  "saturation": 170, "radius": 28, "noise": 0,  "glare": 45 },
         "hybrid":  { "name": "Гибрид",    "style": "dark", "lens": "full",  "blur": 22, "refraction": 40, "tint": 8,  "shine": 60,  "saturation": 150, "radius": 24, "noise": 30, "glare": 30 },
         "acrylic": { "name": "Акрил",     "style": "dark", "lens": "full",  "blur": 34, "refraction": 6,  "tint": 16, "shine": 28,  "saturation": 130, "radius": 12, "noise": 60, "glare": 8 },
         "night":   { "name": "Ночь",      "style": "dark", "lens": "full",  "blur": 26, "refraction": 30, "tint": 42, "shine": 40,  "saturation": 120, "radius": 26, "noise": 20, "glare": 25 },
@@ -105,7 +105,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
     items.push(json!({ "id": "wset", "name": "Параметры Windows", "path": "ms-settings:", "builtin": "wsettings" }));
     items.push(json!({ "id": "gd", "name": "GlassDesk", "builtin": "settings" }));
     json!({
-        "schema": 6,
+        "schema": 7,
         "widgets": [
             { "id": uid("w"), "type": "calendar", "size": "large", "x": l, "y": t + h + GAP, "opts": {} },
             { "id": uid("w"), "type": "photo", "size": "medium", "x": l, "y": t + h + GAP + 364 + GAP, "opts": { "files": [] } },
@@ -120,10 +120,11 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
         "glass": glass,
         "events": [],
         "wallpaper": { "mode": "system", "file": null },
-        "dock": { "enabled": true, "size": 54, "magnify": 1.6, "mode": "smart", "showTrash": true, "items": items },
-        "effects": { "tilt": true, "light": true, "appear": true, "jiggle": true, "snow": true, "snowAmount": 40, "snowSettle": true, "snowman": true,
+        "dock": { "enabled": true, "size": 54, "magnify": 1.4, "mode": "smart", "showTrash": true, "items": items },
+        "effects": { "tilt": false, "light": true, "appear": true, "jiggle": true, "snow": true, "snowAmount": 40, "snowSettle": true, "snowman": true,
                      "rain": false, "rainAmount": 50, "fog": false, "fogAmount": 45, "stars": false, "starsAmount": 50, "shooting": false, "shootingAmount": 50,
                      "aurora": false, "auroraAmount": 55, "rays": false, "raysAmount": 50, "dust": false, "dustAmount": 50 },
+        "look": { "accent": "ice" },
         "system": { "hideTaskbar": false, "autostart": true, "autoUpdate": true, "updateRepo": "DrowWithSkadi/GlassDesk" },
         "weather": { "city": "Йыхви", "name": "Йыхви", "lat": 59.3592, "lon": 27.4211 }
     })

@@ -48,7 +48,13 @@ struct St {
     last_media: Mutex<Value>,
     audio_on: Arc<AtomicBool>,
     audio_quit: Arc<AtomicBool>,
+    back: Mutex<Back>,
+    run: Mutex<HashMap<String, isize>>,
+    last_fg: Mutex<isize>,
 }
+/// Живой фон панели: спрятана ли она из снимков, когда последний раз спрашивали и какой был кадр
+#[derive(Default)]
+struct Back { excl: bool, at: Option<Instant>, sum: u64, size: (i32, i32) }
 type S = Arc<St>;
 
 fn st(app: &AppHandle) -> S { app.state::<S>().inner().clone() }
@@ -128,6 +134,20 @@ fn load_cfg(data: &Path, wa: (i64, i64, i64, i64)) -> (Value, bool) {
                 }
                 if d["glass"]["preset"] == "window" { let mut g = defaults::presets()["apple"].clone(); g.as_object_mut().unwrap().remove("name"); g["preset"] = json!("apple"); d["glass"] = g; }
                 d["schema"] = json!(6);
+            }
+            // v7: новый вид — виджеты не наклоняются (снег лежит ровно), иконки берём заново в чётком качестве
+            if d["schema"].as_i64().unwrap_or(1) < 7 {
+                d["effects"]["tilt"] = json!(false);
+                if let Some(items) = d["dock"]["items"].as_array_mut() {
+                    for it in items.iter_mut() {
+                        if it["icon"].as_str().map(|i| i.contains("-custom")).unwrap_or(false) || !it["builtin"].is_null() { continue; }
+                        it["icon"] = Value::Null;
+                        if let Some(o) = it.as_object_mut() { o.remove("noIcon"); }
+                    }
+                }
+                let _ = std::fs::remove_dir_all(data.join("appicons"));
+                let _ = std::fs::remove_file(data.join("apps.json"));
+                d["schema"] = json!(7);
             }
             (d, false)
         }
@@ -331,7 +351,7 @@ fn open_settings(app: &AppHandle, section: Option<String>) {
     if st(app).edit.load(SeqCst) { set_edit_mode(app, false); }
     let sec = section.unwrap_or_default();
     let _ = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("renderer/settings.html".into()))
-        .title("GlassDesk — Настройки").decorations(false).inner_size(1000.0, 700.0).min_inner_size(840.0, 560.0)
+        .title("GlassDesk — Настройки").decorations(false).inner_size(1120.0, 760.0).min_inner_size(760.0, 560.0)
         .center().resizable(true).background_color(tauri::window::Color(20, 20, 26, 255))
         .initialization_script(format!("window.__GD_SECTION = {};", serde_json::to_string(&sec).unwrap_or("\"\"".into())))
         .disable_drag_drop_handler().build()
@@ -382,11 +402,11 @@ fn launch_item(app: &AppHandle, it: &Value) {
     if !args.is_empty() { win::spawn_detached(p, &args); } else { win::shell_open(p); }
 }
 
-fn icon_for(s: &St, id: &str, src: &str, idx: i32) -> Option<String> {
+fn icon_for(s: &St, id: &str, orig: &str, src: &str, idx: i32) -> Option<String> {
     let dir = s.data.join("icons");
     let _ = std::fs::create_dir_all(&dir);
     let out = dir.join(format!("{id}.png"));
-    if win::extract_icon_png(src, idx, &out) { Some(format!("{}?v={}", asset_url(&out), now_ms())) } else { None }
+    if (!orig.is_empty() && win::shell_icon_png(orig, &out)) || (!src.is_empty() && win::extract_icon_png(src, idx, &out)) { Some(format!("{}?v={}", asset_url(&out), now_ms())) } else { None }
 }
 
 fn add_dock_paths(app: &AppHandle, paths: Vec<String>) {
@@ -400,7 +420,7 @@ fn add_dock_paths(app: &AppHandle, paths: Vec<String>) {
         if p.to_lowercase().ends_with(".lnk") {
             if let Some((t, i, ix)) = win::read_lnk(&p) { if !i.is_empty() { src = i; idx = ix; } else if !t.is_empty() { src = t; } }
         }
-        let icon = icon_for(&s, &id, &src, idx);
+        let icon = icon_for(&s, &id, &p, &src, idx);
         let item = json!({ "id": id, "name": name, "path": p, "args": null, "icon": icon });
         let mut c = s.cfg.lock().unwrap();
         let items = c["dock"]["items"].as_array_mut().unwrap();
@@ -415,12 +435,13 @@ fn ensure_dock_icons(app: &AppHandle) {
     let s = st(app);
     let todo: Vec<(usize, String, String)> = {
         let c = s.cfg.lock().unwrap();
-        c["dock"]["items"].as_array().map(|a| a.iter().enumerate().filter(|(_, it)| it["builtin"].is_null() && it["icon"].is_null() && it["path"].is_string() && it["noIcon"].is_null())
-            .map(|(i, it)| (i, it["id"].as_str().unwrap_or("x").to_string(), it["path"].as_str().unwrap_or("").to_string())).collect()).unwrap_or_default()
+        c["dock"]["items"].as_array().map(|a| a.iter().enumerate().filter(|(_, it)| it["builtin"].is_null() && it["icon"].is_null() && (it["path"].is_string() || it["launch"].is_string()) && it["noIcon"].is_null())
+            .map(|(i, it)| (i, it["id"].as_str().unwrap_or("x").to_string(), it["path"].as_str().map(String::from).unwrap_or_else(|| format!("shell:AppsFolder\\{}", it["launch"].as_str().unwrap_or(""))))).collect()).unwrap_or_default()
     };
     if todo.is_empty() { return; }
+    win::com_init();
     for (i, id, path) in todo {
-        let icon = icon_for(&s, &id, &path, 0);
+        let icon = icon_for(&s, &id, &path, if path.starts_with("shell:") { "" } else { &path }, 0);
         let mut c = s.cfg.lock().unwrap();
         if let Some(it) = c["dock"]["items"].get_mut(i) { if it["id"] == json!(id) { if let Some(ic) = icon { it["icon"] = json!(ic); } else { it["noIcon"] = json!(true); } } }
     }
@@ -457,10 +478,12 @@ fn scan_apps(app: &AppHandle, force: bool) {
         for i in 0..n {
             let item = s.apps.lock().unwrap().get(i).cloned();
             let Some(item) = item else { break };
-            if item["kind"] != "file" || item["iconFile"].is_string() { continue; }
+            if item["iconFile"].is_string() { continue; }
             let id = item["id"].as_str().unwrap_or("x").to_string();
             let out = dir.join(format!("{id}.png"));
-            let ok = win::extract_icon_png(item["iconSrc"].as_str().unwrap_or(""), item["iconIndex"].as_i64().unwrap_or(0) as i32, &out);
+            let launch = item["launch"].as_str().unwrap_or("");
+            let ok = if item["kind"] == "uwp" { win::shell_icon_png(&format!("shell:AppsFolder\\{launch}"), &out) }
+                else { win::shell_icon_png(launch, &out) || win::extract_icon_png(item["iconSrc"].as_str().unwrap_or(""), item["iconIndex"].as_i64().unwrap_or(0) as i32, &out) };
             if ok { if let Some(it) = s.apps.lock().unwrap().get_mut(i) { it["iconFile"] = json!(out.to_string_lossy()); } }
             done += 1;
             if done % 12 == 0 { let _ = a.emit_to("dock", "apps", apps_for_js(&s)); }
@@ -688,8 +711,34 @@ fn set_hit_rects(app: AppHandle, window: WebviewWindow, rects: Vec<Rect>) { st(&
 #[tauri::command]
 async fn dock_launch(app: AppHandle, id: String) {
     let s = st(&app);
+    // программа уже открыта — показываем её окно (или сворачиваем, если оно и так впереди), а не запускаем вторую
+    let open = s.run.lock().unwrap().get(&id).cloned();
+    if let Some(h) = open.filter(|h| *h != 0) { let front = *s.last_fg.lock().unwrap() == h; win::toggle_window(h, front); return; }
     let it = { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(id)).cloned()) };
     if let Some(it) = it { launch_item(&app, &it); } else if id == "trash" { launch_item(&app, &json!({ "builtin": "trash" })); }
+}
+/// Картинка того, что под панелью. Ответ: [вид, ширина, высота] + RGBA. Вид: 0 — нельзя, 1 — не изменилось, 2 — новый кадр
+#[tauri::command]
+async fn dock_backdrop(app: AppHandle, rect: Rect) -> tauri::ipc::Response {
+    let head = |k: u32, w: i32, h: i32| { let mut v = Vec::with_capacity(12); for x in [k, w as u32, h as u32] { v.extend_from_slice(&x.to_le_bytes()); } v };
+    let no = || tauri::ipc::Response::new(head(0, 0, 0));
+    let s = st(&app);
+    let Some((wx, wy, sc)) = s.geo.lock().unwrap().get("dock").cloned() else { return no() };
+    let fresh = { let mut b = s.back.lock().unwrap(); b.at = Some(Instant::now()); !b.excl };
+    if fresh {
+        let Some(h) = app.get_webview_window("dock").and_then(|w| hwnd_of(&w)) else { return no() };
+        if !win::exclude_from_capture(h, true) { return no(); }
+        { let mut b = s.back.lock().unwrap(); b.excl = true; b.sum = 0; }
+        std::thread::sleep(Duration::from_millis(45)); // Windows нужно пару кадров, чтобы убрать панель из снимка
+    }
+    let (x, y, w, h) = ((wx as f64 + rect.x * sc).round() as i32, (wy as f64 + rect.y * sc).round() as i32, (rect.w * sc).round() as i32, (rect.h * sc).round() as i32);
+    let Some(px) = win::grab(x, y, w, h) else { return no() };
+    let mut sum: u64 = 0xcbf29ce484222325;
+    for c in px.chunks_exact(8).step_by(3) { sum = (sum ^ u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])).wrapping_mul(0x100000001b3); }
+    { let mut b = s.back.lock().unwrap(); if b.sum == sum && b.size == (w, h) { return tauri::ipc::Response::new(head(1, w, h)); } b.sum = sum; b.size = (w, h); }
+    let mut out = head(2, w, h);
+    out.extend_from_slice(&px);
+    tauri::ipc::Response::new(out)
 }
 #[tauri::command]
 fn dock_context(app: AppHandle, window: WebviewWindow, id: Option<String>) {
@@ -965,38 +1014,80 @@ fn start_threads(app: &AppHandle) {
         }
     });
 
-    // 2) Активное окно: игра на весь экран — прячем док; окно залезло на док — «умное» скрытие
+    // 2) Окна: игра на весь экран — прячем панель; окно под панелью — «умное» скрытие и живой фон стекла
     let a = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(1200));
-        let s = st(&a);
-        if s.quitting.load(SeqCst) { break; }
-        if s.library.load(SeqCst) { continue; }
-        let Some(dock) = a.get_webview_window("dock") else { continue };
-        let Some(f) = win::foreground() else { continue };
-        if f.pid == std::process::id() { continue; }
-        let m = mon(&a);
-        let mut state = "none";
-        let desk = matches!(f.class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd");
-        if !f.iconic && !desk {
-            let (l, t, r, b) = f.rect;
-            let cx = (l + r) / 2;
-            if cx >= m.x && cx <= m.x + m.w {
-                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h { state = "full"; }
-                else {
-                    let (_, dy, _, dh) = dock_geom(&a);
-                    let size = s.cfg.lock().unwrap()["dock"]["size"].as_f64().unwrap_or(54.0);
-                    let panel_top = dy + dh as i32 - ((size + 30.0) * m.scale) as i32;
-                    if b > panel_top && l < m.x + m.w * 3 / 4 && r > m.x + m.w / 4 { state = "overlap"; }
+    std::thread::spawn(move || {
+        win::com_init();
+        let mut tick: u32 = 0;
+        let mut was_over = false;
+        let mut exes: HashMap<u32, String> = HashMap::new();
+        let mut targets: HashMap<String, String> = HashMap::new();
+        let mut last_run = Value::Null;
+        loop {
+            std::thread::sleep(Duration::from_millis(180));
+            tick += 1;
+            let s = st(&a);
+            if s.quitting.load(SeqCst) { break; }
+            // панель больше ничего не показывает под собой — снова видна в снимках экрана
+            {
+                let mut b = s.back.lock().unwrap();
+                if b.excl && b.at.map(|t| t.elapsed() > Duration::from_millis(1500)).unwrap_or(true) {
+                    b.excl = false; b.sum = 0;
+                    drop(b);
+                    if let Some(h) = a.get_webview_window("dock").and_then(|w| hwnd_of(&w)) { win::exclude_from_capture(h, false); }
                 }
             }
-        }
-        let prev = s.fg.lock().unwrap().clone();
-        if prev != state {
-            *s.fg.lock().unwrap() = state.to_string();
-            if state == "full" { let _ = dock.hide(); }
-            else if prev == "full" { let _ = dock.show(); let _ = dock.set_always_on_top(true); }
-            let _ = a.emit_to("dock", "dock:smart", state == "overlap");
+            if s.library.load(SeqCst) { continue; }
+            let Some(dock) = a.get_webview_window("dock") else { continue };
+            let m = mon(&a);
+            let fg = win::foreground();
+            let own = fg.as_ref().map(|f| f.pid == std::process::id()).unwrap_or(true);
+            if !own { *s.last_fg.lock().unwrap() = win::fg_hwnd(); }
+            let (n, size) = { let c = s.cfg.lock().unwrap(); (c["dock"]["items"].as_array().map(|x| x.len()).unwrap_or(4) as f64 + 1.0, c["dock"]["size"].as_f64().unwrap_or(54.0)) };
+            let (dx, dy, dw, dh) = dock_geom(&a);
+            let half = (((size + 8.0) * n + 40.0) * m.scale / 2.0) as i32;
+            let (cx, bottom) = (dx + dw as i32 / 2, dy + dh as i32);
+            let (pl, pr, pt) = (cx - half, cx + half, bottom - ((size + 32.0) * m.scale) as i32);
+            let mut state = "none";
+            if let Some(f) = fg.as_ref().filter(|f| !own && !f.iconic && !matches!(f.class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")) {
+                let (l, t, r, b) = f.rect;
+                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h { state = "full"; }
+            }
+            let under = |titles: bool| win::windows_list(titles).iter().any(|w| !w.iconic && w.rect.0 < pr && w.rect.2 > pl && w.rect.1 < bottom && w.rect.3 > pt);
+            let over = under(false);
+            // прячемся только от настоящих программ — не от невидимых накладок
+            if state != "full" && over && under(true) { state = "overlap"; }
+            let prev = s.fg.lock().unwrap().clone();
+            if prev != state {
+                *s.fg.lock().unwrap() = state.to_string();
+                if state == "full" { let _ = dock.hide(); }
+                else if prev == "full" { let _ = dock.show(); let _ = dock.set_always_on_top(true); }
+                let _ = a.emit_to("dock", "dock:smart", state == "overlap");
+            }
+            if over != was_over || tick % 28 == 0 { was_over = over; let _ = a.emit_to("dock", "dock:over", over); }
+            // какие программы открыты — точки в панели
+            if tick % 5 == 0 {
+                let list = win::windows_list(true);
+                exes.retain(|p, _| list.iter().any(|w| w.pid == *p));
+                for w in &list { exes.entry(w.pid).or_insert_with(|| win::exe_of(w.pid)); }
+                let items = { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().cloned().unwrap_or_default() };
+                let front = *s.last_fg.lock().unwrap();
+                let mut map = HashMap::new();
+                let mut js = serde_json::Map::new();
+                for it in &items {
+                    let id = it["id"].as_str().unwrap_or("").to_string();
+                    if it["builtin"] == "settings" { if a.get_webview_window("settings").is_some() { js.insert(id, json!(1)); } continue; }
+                    let hit: Vec<&win::Win> = list.iter().filter(|w| runs(it, w, exes.get(&w.pid).map(|x| x.as_str()).unwrap_or(""), &mut targets)).collect();
+                    if let Some(f) = hit.first() {
+                        let act = !own && hit.iter().any(|w| w.h == front && !w.iconic);
+                        map.insert(id.clone(), if hit.iter().any(|w| w.h == front) { front } else { f.h });
+                        js.insert(id, json!(if act { 2 } else { 1 }));
+                    }
+                }
+                *s.run.lock().unwrap() = map;
+                let v = Value::Object(js);
+                if v != last_run || tick % 60 == 0 { last_run = v.clone(); let _ = a.emit_to("dock", "dock:running", v); }
+            }
         }
     });
 
@@ -1045,6 +1136,27 @@ fn start_threads(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Это окно — программа из панели?
+fn runs(it: &Value, w: &win::Win, exe: &str, targets: &mut HashMap<String, String>) -> bool {
+    if it["builtin"] == "files" { return w.class == "CabinetWClass"; }
+    if it["builtin"] == "wsettings" { return w.class == "ApplicationFrameWindow" && matches!(w.title.as_str(), "Параметры" | "Settings" | "Sätted"); }
+    if !it["builtin"].is_null() { return false; }
+    if it["kind"] == "uwp" { return w.class == "ApplicationFrameWindow" && it["name"].as_str().map(|n| !n.is_empty() && w.title.contains(n)).unwrap_or(false); }
+    let Some(p) = it["path"].as_str() else { return false };
+    if exe.is_empty() { return false; }
+    let t = targets.entry(p.to_string()).or_insert_with(|| {
+        let x = if p.to_lowercase().ends_with(".lnk") { win::read_lnk(p).map(|l| l.0).unwrap_or_default() } else { p.to_string() };
+        win::expand_env(&x).to_lowercase()
+    });
+    if t.is_empty() { return false; }
+    if exe == t { return true; }
+    // окно часто открывает соседний файл той же программы (Steam, Discord) — считаем, что это она
+    match t.rfind('\\') {
+        Some(i) => { let dir = &t[..i + 1]; !dir.contains("\\windows\\") && dir.matches('\\').count() >= 3 && !dir.ends_with("\\desktop\\") && !dir.ends_with("\\downloads\\") && exe.starts_with(dir) }
+        None => false,
+    }
 }
 
 fn check_events(app: &AppHandle) {
@@ -1171,6 +1283,7 @@ fn main() {
                 wall: Mutex::new((String::new(), 0)), apps: Mutex::new(apps_cache), apps_at: Mutex::new(None), apps_busy: AtomicBool::new(false),
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
                 fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
+                back: Mutex::new(Back::default()), run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
             });
             app.manage(state.clone());
             save(&state);
@@ -1206,7 +1319,7 @@ fn main() {
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
-            media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+            dock_backdrop, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
         .expect("GlassDesk: не удалось запуститься")

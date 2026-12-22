@@ -6,28 +6,40 @@
 <link rel="stylesheet" href="common.css">
 <style>
   body { --s: 54px; }
-  #wrap { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; pointer-events: none; transition: transform .45s cubic-bezier(.2, .9, .25, 1.1), opacity .3s; z-index: 5; }
-  #wrap.hidden { transform: translateY(calc(100% + 24px)); }
+  /* Панель стоит на месте раскладкой, а двигается только transform — видеокарта рисует всё без ступенек */
+  #wrap { position: absolute; inset: 0; pointer-events: none; z-index: 5; transition: transform .5s var(--ease), opacity .28s ease; will-change: transform; }
+  #wrap.hidden { transform: translateY(calc(var(--s) + 48px)); opacity: 0; transition: transform .38s cubic-bezier(.5, 0, .75, .3), opacity .3s ease .06s; }
+  #wrap.boot { transform: translateY(calc(var(--s) + 48px)); opacity: 0; transition: none; }
   .lib-on #wrap { opacity: 0; transform: translateY(40px); }
-  #dock {
-    pointer-events: auto; display: flex; align-items: flex-end; padding: 0 8px;
-    height: calc(var(--s) + 20px); border-radius: calc(var(--s) * .44 + 10px);
-    box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .5), 0 2px 10px rgba(0, 0, 0, .15);
-  }
-  #items { display: flex; align-items: flex-end; height: 100%; padding-bottom: 10px; position: relative; z-index: 1; }
-  .it { width: var(--s); height: var(--s); margin: 0 4px; position: relative; display: flex; align-items: flex-end; justify-content: center; transition: width .14s ease-out, height .14s ease-out; cursor: pointer; }
-  .it .ic { width: 100%; height: 100%; display: grid; place-items: center; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .28)); }
-  .it .ic svg, .it .ic img { width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; }
-  .it:active .ic { filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .28)) brightness(.7); }
-  .it.bounce .ic { animation: bounce .8s cubic-bezier(.3, .7, .4, 1) 2; }
-  @keyframes bounce { 0%, 100% { transform: none; } 40% { transform: translateY(-20px); } 70% { transform: translateY(2px); } }
-  .lbl { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translate(-50%, 4px); white-space: nowrap; padding: 5px 11px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #fff;
-         background: rgba(30, 30, 36, .66); backdrop-filter: blur(16px) saturate(1.6); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 0, 0, .25); opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s; }
-  .it:hover .lbl { opacity: 1; transform: translate(-50%, 0); }
-  .sep { width: 1px; align-self: stretch; margin: 12px 6px 22px; background: rgba(255, 255, 255, .35); border-radius: 1px; }
-  .st-light .sep { background: rgba(0, 0, 0, .2); }
-  .it.drag-over::before { content: ''; position: absolute; left: -6px; top: 10%; bottom: 10%; width: 3px; border-radius: 2px; background: #0a84ff; }
-  #dock.drop { box-shadow: 0 0 0 2px #0a84ff, 0 18px 40px -14px rgba(0, 0, 0, .5); }
+  #dock { position: absolute; bottom: 10px; left: 0; pointer-events: auto; height: calc(var(--s) + 20px); border-radius: calc(var(--s) * .26 + 10px);
+    box-shadow: 0 16px 36px -14px rgba(0, 0, 0, .55), 0 1px 6px rgba(0, 0, 0, .16); }
+  #items { position: absolute; left: 0; bottom: 20px; width: 0; height: 0; pointer-events: none; }
+  .it { position: absolute; left: 0; bottom: 0; width: var(--big); height: var(--big); margin-left: calc(var(--big) / -2); transform-origin: 50% 100%; will-change: transform; pointer-events: auto; }
+  .it .ic { width: 100%; height: 100%; display: grid; place-items: center; transition: filter .15s; }
+  .it .ic svg, .it .ic img { width: 100%; height: 100%; object-fit: contain; display: block; -webkit-user-drag: none; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .26)); }
+  .it:active .ic { filter: brightness(.78); }
+  .it.hop .ic { animation: hop .62s cubic-bezier(.3, 0, .3, 1); }
+  @keyframes hop { 0% { transform: none; } 38% { transform: translateY(-24%); animation-timing-function: cubic-bezier(.5, 0, .8, .4); } 72% { transform: none; animation-timing-function: ease-out; } 84% { transform: translateY(-4%); } 100% { transform: none; } }
+  .it.new .ic { animation: newic .5s var(--ease); }
+  @keyframes newic { from { opacity: 0; transform: scale(.6); } }
+  .it.grab { z-index: 5; } .it.grab .ic { filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .4)); }
+  /* точка под открытой программой */
+  .dot { position: absolute; bottom: 14px; left: -2.5px; width: 5px; height: 5px; border-radius: 3px; background: var(--fg); opacity: 0; will-change: transform; transition: opacity .3s, width .3s var(--ease), margin .3s var(--ease); }
+  .dot.on { opacity: .75; } .dot.act { opacity: 1; width: 14px; margin-left: -4.5px; background: var(--accent); }
+  #sep { position: absolute; left: 0; bottom: 24px; width: 1px; height: calc(var(--s) - 8px); background: rgba(255, 255, 255, .28); }
+  .st-light #sep { background: rgba(0, 0, 0, .2); }
+  #tip { position: absolute; left: 0; bottom: 0; white-space: nowrap; padding: 6px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(22, 27, 36, .92); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .18), 0 6px 18px rgba(0, 0, 0, .3); opacity: 0; transition: opacity .16s; will-change: transform; }
+  #tip.on { opacity: 1; }
+  /* живой фон: то, что на самом деле под панелью (окно Chrome, игра, папка), а не обои */
+  .live { position: absolute; display: block; opacity: 0; transition: opacity .18s; }
+  .is-live .live { opacity: 1; }
+  .is-live #dock .g-bg, .is-live #dock .g-rim { background-image: none; }
+  .is-live #dock .g-bg { filter: blur(9px) saturate(1.3); }
+  .is-live #dock .g-tint { background: linear-gradient(rgba(16, 20, 28, .34), rgba(16, 20, 28, .34)); }
+  .is-live.st-light #dock .g-tint { background: rgba(255, 255, 255, .5); }
+  /* если Windows не отдаёт картинку под панелью — честная полупрозрачная панель, без чужих обоев */
+  .is-flat #dock .g-lens { display: none; }
+  .is-flat #dock .g-tint { background: rgba(22, 27, 36, .82); }
 
   /* ---------- Библиотека приложений ---------- */
   #lib { position: fixed; inset: 0; display: none; z-index: 10; color: #fff; }
@@ -41,9 +53,9 @@
   #lib.show .lb-wall, #lib.show .lb-shade { opacity: 1; }
   .lb-modes { display: flex; justify-content: center; gap: 4px; margin: 0 auto 14px; width: max-content; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .2); }
   .lb-modes button { border: 0; background: transparent; color: rgba(255, 255, 255, .75); font: 600 13px var(--font); padding: 6px 14px; border-radius: 9px; cursor: pointer; }
-  .lb-modes button.on { background: rgba(255, 255, 255, .22); color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
+  .lb-modes button.on { background: var(--accent); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
   .lb-list .a { position: relative; }
-  .lb-l { position: absolute; left: 6px; top: 2px; font-size: 13px; font-weight: 800; color: rgba(255, 255, 255, .55); }
+  .lb-l { position: absolute; left: 8px; top: 4px; font-size: 13px; font-weight: 700; color: var(--accent); }
   .lb-letter { width: min(1060px, 92vw); margin: 22px auto 8px; font-size: 20px; font-weight: 700; color: rgba(255, 255, 255, .9); padding-left: 10px; text-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
   .lb-letter:first-child { margin-top: 0; }
   .lb-search { width: min(560px, 80vw); height: 46px; margin: 0 auto 30px; border-radius: 23px; display: flex; align-items: center; gap: 10px; padding: 0 18px; }
@@ -51,7 +63,7 @@
   .lb-search input { flex: 1; background: transparent; border: 0; outline: none; color: #fff; font: 500 16px var(--font); }
   .lb-search input::placeholder { color: rgba(255, 255, 255, .6); }
   .lb-grid { width: min(1060px, 92vw); margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 26px 26px; }
-  .cat { display: flex; flex-direction: column; align-items: center; gap: 8px; animation: pop .45s cubic-bezier(.2, 1.2, .3, 1) both; }
+  .cat { display: flex; flex-direction: column; align-items: center; gap: 8px; animation: pop .45s var(--ease) both; }
   .cat .box { width: 200px; height: 200px; border-radius: 34px; padding: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .cat .box > .app-big, .cat .box > .mini { position: relative; z-index: 1; }
   .cat .name { font-size: 13.5px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
@@ -63,24 +75,24 @@
   .mini:hover { background: rgba(255, 255, 255, .1); }
   .mini img, .mini svg { width: 31px; height: 31px; object-fit: contain; }
   .lb-list { width: min(1060px, 92vw); margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 22px 10px; }
-  .lb-list .a { display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; padding: 8px 4px; border-radius: 16px; animation: pop .35s cubic-bezier(.2, 1.2, .3, 1) both; }
+  .lb-list .a { display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer; padding: 8px 4px; border-radius: 16px; animation: pop .35s var(--ease) both; }
   .lb-list .a:hover { background: rgba(255, 255, 255, .1); }
-  .lb-list .a.sel { background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3); }
+  .lb-list .a.sel { background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 1px rgba(var(--ac), .7); }
   .lb-list .a img, .lb-list .a svg { width: 64px; height: 64px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .3)); }
   .lb-list .a span { font-size: 12.5px; font-weight: 500; text-align: center; line-height: 1.25; max-width: 108px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
   .lb-head { width: min(1060px, 92vw); margin: 0 auto 18px; display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700; }
   .lb-head button { border: 0; height: 34px; padding: 0 14px; border-radius: 17px; font: 600 13.5px var(--font); color: #fff; background: rgba(255, 255, 255, .16); cursor: pointer; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .3); }
   .lb-empty { text-align: center; color: rgba(255, 255, 255, .65); font-size: 15px; margin-top: 60px; }
-  @keyframes pop { from { opacity: 0; transform: scale(.85) translateY(10px); } }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px); } }
 </style>
 </head>
 <body>
-  <div id="wrap"><div id="dock"><div id="items"></div></div></div>
+  <div id="wrap" class="boot"><div id="dock"></div><div id="items"></div><div id="tip"></div></div>
   <div id="lib">
     <div class="lb-wall wall-align"></div><div class="lb-shade"></div>
     <div class="lb-in" id="lbIn">
       <div class="lb-modes"><button data-mode="az" class="on">По алфавиту</button><button data-mode="cat">По папкам</button></div>
-      <div class="lb-search" id="lbSearch"><svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5" stroke-linecap="round"/></svg><input id="q" placeholder="Поиск приложения…" spellcheck="false"></div>
+      <div class="lb-search" id="lbSearch"><svg viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="2"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 5 5" stroke-linecap="round"/></svg><input id="q" placeholder="Найти программу" spellcheck="false"></div>
       <div id="lbBody"></div>
     </div>
   </div>
@@ -90,116 +102,227 @@
   <script>
   (async () => {
     await GD.init();
-    const body = document.body, wrap = document.getElementById('wrap'), dock = document.getElementById('dock'), itemsEl = document.getElementById('items');
-    GD.glass(dock);
+    const body = document.body, root = document.documentElement, $ = (i) => document.getElementById(i);
+    const wrap = $('wrap'), dock = $('dock'), itemsEl = $('items'), tip = $('tip');
+    const PAD = 12, GAPX = 8, BOT = 10;
+    const L = { its: [], base: 0, w: 0, x: 0, h: 0, vh: 0, mx: 0, tx: 0, raf: 0, last: 0, sep: null };
+    const glass = GD.glass(dock, { rect: () => ({ left: L.x, top: innerHeight - BOT - dock.offsetHeight }) });
     GD.interactive(dock, { tilt: false });
 
-    let sig = '', base = [], hovered = false, hideT = null, dragId = null, smart = false, libOn = false;
+    let sig = '', hovered = false, hideT = null, showT = null, smart = false, over = false, libOn = false, run = {}, drag = null;
 
     const iconHtml = (it) => it.icon ? `<img src="${GD.esc(it.icon)}" draggable="false">` : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
 
     function render() {
-      const d = GD.cfg.dock;
-      body.style.setProperty('--s', d.size + 'px');
-      const s = JSON.stringify([d.items, d.showTrash, d.size]);
+      const d = GD.cfg.dock, F = Math.max(1, d.magnify);
+      const s = JSON.stringify([d.items, d.showTrash, d.size, F]);
       if (s === sig) return;
       sig = s;
-      itemsEl.innerHTML = d.items.map((it) => `<div class="it" draggable="true" data-id="${GD.esc(it.id)}"><div class="ic">${iconHtml(it)}</div><div class="lbl">${GD.esc(it.name)}</div></div>`).join('') +
-        (d.showTrash ? `<div class="sep"></div><div class="it" data-id="trash"><div class="ic">${Icons.app('trash')}</div><div class="lbl">Корзина</div></div>` : '');
-      bind();
-      requestAnimationFrame(() => { measure(); GD.updateGlass(); reportHits(); });
+      body.style.setProperty('--s', d.size + 'px');
+      body.style.setProperty('--big', Math.round(d.size * F) + 'px'); // значок сразу нарисован в большом размере и только уменьшается — всегда чёткий
+      const old = new Map(L.its.map((o) => [o.id, o])), first = !L.its.length;
+      const list = [...d.items.map((it) => ({ it, id: it.id, name: it.name })), ...(d.showTrash ? [{ id: 'trash', name: 'Корзина', it: { builtin: 'trash' }, trash: true }] : [])];
+      itemsEl.innerHTML = '';
+      L.sep = null;
+      if (d.showTrash) { L.sep = document.createElement('div'); L.sep.id = 'sep'; itemsEl.appendChild(L.sep); L.sep.style.bottom = '4px'; }
+      L.its = list.map((o) => {
+        const n = document.createElement('div'); n.className = 'it' + (!first && !old.has(o.id) ? ' new' : ''); n.dataset.id = o.id; n.innerHTML = `<div class="ic">${iconHtml(o.it)}</div>`;
+        const dot = document.createElement('div'); dot.className = 'dot'; dot.style.bottom = '-8px';
+        itemsEl.append(n, dot);
+        const p = old.get(o.id);
+        const r = { ...o, n, dot, x: p ? p.x : null, s: 1 };
+        bind(r); return r;
+      });
+      marks(); layout(true); GD.updateGlass(); reportHits();
     }
-    function measure() {
-      itemsEl.querySelectorAll('.it').forEach((n) => { n.style.width = n.style.height = ''; });
-      base = [...itemsEl.querySelectorAll('.it')].map((n) => { const r = n.getBoundingClientRect(); return { n, cx: r.left + r.width / 2 }; });
+
+    /* Раскладка: у каждого значка своё место; под мышкой они плавно растут, соседи расступаются, точка под курсором не уезжает */
+    function layout(now) {
+      const d = GD.cfg.dock, S = d.size, F = Math.max(1, d.magnify), its = L.its;
+      let c = PAD; const base = [];
+      for (const o of its) { if (o.trash) c += 14; base.push(c + S / 2); c += S + GAPX; }
+      L.base = c - GAPX + PAD;
+      const x0 = (innerWidth - L.base) / 2, m = L.mx - x0, range = S * 2.7, h = L.h;
+      let e = 0; const sc = its.map((o, i) => { const q = Math.abs(m - base[i]) / range; const k = q < 1 && !drag ? Math.cos(q * Math.PI / 2) ** 2 : 0; return 1 + (F - 1) * h * k; });
+      const pos = []; let acc = 0;
+      its.forEach((o, i) => { const g = S * (sc[i] - 1); pos.push(base[i] + acc + g / 2); acc += g; });
+      // смещение, при котором место под курсором остаётся под курсором
+      let before = 0; its.forEach((o, i) => { const a = base[i] - S / 2, g = S * (sc[i] - 1); before += g * Math.max(0, Math.min(1, (m - a) / S)); });
+      const left = x0 - before; L.w = L.base + acc; L.x = left;
+      dock.style.width = L.w.toFixed(2) + 'px'; dock.style.transform = `translate3d(${left.toFixed(2)}px,0,0)`;
+      const big = Math.round(S * F);
+      its.forEach((o, i) => {
+        let x = left + pos[i], y = 0, s = sc[i];
+        if (drag && drag.o === o) { x = drag.x; y = drag.y; s = 1.12; o.x = x; }
+        else if (o.x == null || now || !L.slide) o.x = x; else { o.x += (x - o.x) * L.k; if (Math.abs(o.x - x) > 0.3) e = 1; }
+        o.s = s;
+        o.n.style.transform = `translate3d(${o.x.toFixed(2)}px,${y.toFixed(1)}px,0) scale(${(s * S / big).toFixed(4)})`;
+        o.dot.style.transform = `translate3d(${o.x.toFixed(2)}px,0,0)`;
+        if (o.trash && L.sep) L.sep.style.transform = `translate3d(${(o.x - S * s / 2 - 11).toFixed(2)}px,0,0)`;
+      });
+      moveTip();
+      GD.updateGlass(glass); placeLive();
+      return e;
     }
-    function bind() {
-      itemsEl.querySelectorAll('.it').forEach((n) => {
-        const id = n.dataset.id;
-        n.addEventListener('click', () => {
-          const it = GD.cfg.dock.items.find((x) => x.id === id);
-          if (!(it && it.builtin === 'library')) { n.classList.remove('bounce'); void n.offsetWidth; n.classList.add('bounce'); setTimeout(() => n.classList.remove('bounce'), 1700); }
-          api.dockLaunch(id);
-        });
-        n.addEventListener('contextmenu', (e) => { e.preventDefault(); api.dockContext(id); });
-        if (id === 'trash') return;
-        n.addEventListener('dragstart', (e) => { dragId = id; e.dataTransfer.effectAllowed = 'move'; });
-        n.addEventListener('dragend', () => { dragId = null; itemsEl.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over')); });
-        n.addEventListener('dragover', (e) => { e.preventDefault(); n.classList.add('drag-over'); });
-        n.addEventListener('dragleave', () => n.classList.remove('drag-over'));
-        n.addEventListener('drop', (e) => {
-          e.preventDefault(); e.stopPropagation(); n.classList.remove('drag-over');
-          const to = GD.cfg.dock.items.findIndex((x) => x.id === id);
-          if (dragId && dragId !== id) api.dockMove(dragId, to); else dropFiles(e);
-        });
+    // пружина: одна на «насколько раскрыто» и мягкое следование за мышкой
+    function frame(t) {
+      const dt = Math.min(0.034, (t - L.last) / 1000 || 0.016); L.last = t;
+      const target = hovered && !drag ? 1 : 0;
+      L.vh += ((target - L.h) * 260 - L.vh * 30) * dt; L.h += L.vh * dt;
+      if (Math.abs(target - L.h) < 0.002 && Math.abs(L.vh) < 0.02) { L.h = target; L.vh = 0; }
+      L.mx += (L.tx - L.mx) * (1 - Math.exp(-dt * 26));
+      L.k = 1 - Math.exp(-dt * 16);
+      const moving = layout();
+      if (!moving && !drag) L.slide = false;
+      if (moving || drag || L.h !== target || Math.abs(L.tx - L.mx) > 0.2) L.raf = requestAnimationFrame(frame); else L.raf = 0;
+    }
+    const kick = () => { if (!L.raf) { L.last = performance.now(); L.raf = requestAnimationFrame(frame); } };
+
+    let tipFor = null;
+    function setTip(o) { if (o !== tipFor) { tipFor = o; if (o) tip.textContent = o.name; tip.classList.toggle('on', !!o); moveTip(); } }
+    function moveTip() { const o = tipFor; if (!o) return; const w = tip.offsetWidth, x = Math.max(6, Math.min(innerWidth - w - 6, o.x - w / 2)); tip.style.transform = `translate3d(${x.toFixed(1)}px,${(-(BOT * 2 + GD.cfg.dock.size * o.s + 12)).toFixed(1)}px,0)`; }
+
+    function marks() { for (const o of L.its) { const st = run[o.id]; o.dot.classList.toggle('on', !!st); o.dot.classList.toggle('act', st === 2); } }
+    api.on('dock:running', (r) => { run = r || {}; marks(); });
+
+    function bind(o) {
+      const n = o.n, id = o.id;
+      n.addEventListener('contextmenu', (e) => { e.preventDefault(); setTip(null); api.dockContext(id); });
+      n.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        const sx = e.clientX, sy = e.clientY; let moved = false;
+        n.setPointerCapture(e.pointerId);
+        const mv = (ev) => {
+          if (!moved && (o.trash || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 7)) return;
+          if (!moved) { moved = true; drag = { o, x: ev.clientX, y: 0 }; n.classList.add('grab'); setTip(null); reportHits(); }
+          drag.x = ev.clientX; drag.y = Math.max(-46, Math.min(0, ev.clientY - sy));
+          // соседи расступаются, пока значок едет
+          const S = GD.cfg.dock.size, x0 = (innerWidth - L.base) / 2 + PAD, max = L.its.filter((q) => !q.trash).length - 1;
+          const to = Math.max(0, Math.min(max, Math.floor((ev.clientX - x0) / (S + GAPX)))), from = L.its.indexOf(o);
+          if (to !== from) { L.its.splice(from, 1); L.its.splice(to, 0, o); }
+          L.slide = true; kick();
+        };
+        const up = () => {
+          n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
+          if (!moved) {
+            if (!run[id]) { n.classList.remove('hop'); void n.offsetWidth; n.classList.add('hop'); setTimeout(() => n.classList.remove('hop'), 700); }
+            api.dockLaunch(id); return;
+          }
+          drag = null; n.classList.remove('grab'); L.slide = true; kick(); reportHits();
+          const to = L.its.indexOf(o);
+          // порядок уже на экране — просто запоминаем его
+          const items = L.its.filter((q) => !q.trash).map((q) => q.it), d = GD.cfg.dock;
+          sig = JSON.stringify([items, d.showTrash, d.size, Math.max(1, d.magnify)]);
+          api.dockMove(id, to);
+        };
+        n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
       });
     }
-    function dropFiles(e) {
-      const paths = [...(e.dataTransfer.files || [])].map((f) => api.pathForFile(f)).filter(Boolean);
-      if (paths.length) api.dockAdd(paths);
-    }
-    dock.addEventListener('dragover', (e) => { e.preventDefault(); if (!dragId) dock.classList.add('drop'); });
-    dock.addEventListener('dragleave', () => dock.classList.remove('drop'));
-    dock.addEventListener('drop', (e) => { e.preventDefault(); dock.classList.remove('drop'); if (!dragId) dropFiles(e); });
-    dock.addEventListener('contextmenu', (e) => { if (e.target === dock || e.target === itemsEl) { e.preventDefault(); api.dockContext(null); } });
+    dock.addEventListener('contextmenu', (e) => { e.preventDefault(); api.dockContext(null); });
 
-    /* Показ / скрытие: «всегда», «умный» (прячется, если окно залезает на док), «автоскрытие» */
+    /* ---------- Живой фон ----------
+       Пока под панелью чужое окно, Windows отдаёт кусочек экрана под ней, и стекло преломляет его, а не обои. */
+    const live = { on: false, cv: [], w: 0, h: 0, n: 0, x: 0, y: 0 };
+    for (const host of [glass.bg, glass.rim]) { const c = document.createElement('canvas'); c.className = 'live'; host.appendChild(c); live.cv.push(c); }
+    function liveRect() {
+      const d = GD.cfg.dock, S = d.size, w = Math.min(innerWidth, L.base + S * (Math.max(1, d.magnify) - 1) * 6 + 80), h = S + 20 + BOT + 24;
+      return { x: Math.max(0, (innerWidth - w) / 2), y: innerHeight - h, w, h };
+    }
+    function placeLive() {
+      if (!live.on) return;
+      const r = live.r, top = innerHeight - BOT - (GD.cfg.dock.size + 20);
+      for (const c of live.cv) { c.style.left = (r.x - L.x + 60).toFixed(2) + 'px'; c.style.top = (r.y - top + 60) + 'px'; c.style.width = r.w + 'px'; c.style.height = r.h + 'px'; }
+    }
+    async function liveFrame() {
+      const r = liveRect(); live.r = r;
+      let b; try { b = await api.dockBackdrop(r); } catch (e) { return -1; }
+      const buf = b instanceof ArrayBuffer ? b : b && b.buffer ? b.buffer : new Uint8Array(b || []).buffer;
+      if (buf.byteLength < 12) return -1;
+      const [kind, w, h] = new Uint32Array(buf, 0, 3);
+      if (kind === 0) return -1;
+      if (kind === 2) {
+        const im = new ImageData(new Uint8ClampedArray(buf, 12, w * h * 4), w, h);
+        for (const c of live.cv) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } c.getContext('2d').putImageData(im, 0, 0); }
+        live.on = true; placeLive();
+      }
+      return kind;
+    }
+    const shown = () => !wrap.classList.contains('hidden') && !libOn;
+    async function liveLoop() {
+      if (live.busy) return; live.busy = true;
+      let bad = 0;
+      while (over && (shown() || live.want)) {
+        const k = await liveFrame();
+        if (k < 0) { if (++bad > 3) { root.classList.add('is-flat'); break; } }
+        else { bad = 0; root.classList.remove('is-flat'); if (live.on && !glass.live) { glass.live = true; root.classList.add('is-live'); } }
+        live.want = false;
+        await new Promise((r) => setTimeout(r, k === 2 ? 33 : 110)); // картинка стоит — почти не работаем
+      }
+      live.busy = false;
+      if (!over) stopLive();
+    }
+    function stopLive() { live.on = false; glass.live = false; root.classList.remove('is-live', 'is-flat'); GD.updateGlass(glass); }
+    api.on('dock:over', (v) => { over = v; if (v) { if (shown()) liveLoop(); } else if (!live.busy) stopLive(); });
+
+    /* ---------- Умное появление: «всегда», «умно» (уходит, если мешает окну), «прятать» ---------- */
     function wantHidden() {
       const mode = GD.cfg.dock.mode || 'smart';
-      return !hovered && !libOn && (mode === 'autohide' || (mode === 'smart' && smart));
+      return !hovered && !drag && !libOn && (mode === 'autohide' || (mode === 'smart' && smart));
     }
-    function updateVis(delay) {
+    async function updateVis(delay) {
       clearTimeout(hideT);
-      if (!wantHidden()) { wrap.classList.remove('hidden'); setTimeout(reportHits, 480); return; }
-      hideT = setTimeout(() => { if (wantHidden()) { wrap.classList.add('hidden'); setTimeout(reportHits, 480); } }, delay ?? 600);
+      if (!wantHidden()) {
+        if (wrap.classList.contains('hidden')) {
+          // сначала берём картинку под панелью, потом показываем — обои не мелькают
+          if (over) { live.want = true; const p = liveFrame(); await Promise.race([p, new Promise((r) => setTimeout(r, 140))]); if (live.on) { glass.live = true; root.classList.add('is-live'); } if (wantHidden()) return; }
+          wrap.classList.remove('hidden');
+        }
+        if (over) liveLoop();
+        setTimeout(reportHits, 520); return;
+      }
+      hideT = setTimeout(() => { if (wantHidden()) { setTip(null); wrap.classList.add('hidden'); setTimeout(reportHits, 400); } }, delay ?? 450);
     }
-    /* Где док должен ловить мышь (для Rust-части: остальное окно прозрачно для кликов) */
+    /* Где панель ловит мышь (в остальных местах окно пропускает клики) */
     let hitSig = '';
     function reportHits() {
       if (!api.setHitRects || libOn) return;
-      const r = dock.getBoundingClientRect();
-      const S = GD.cfg.dock.size, F = GD.cfg.dock.magnify;
-      let rect;
-      if (wrap.classList.contains('hidden') && !hovered) rect = { x: r.left - 40, y: innerHeight - 6, w: r.width + 80, h: 6 };
-      else { const top = hovered ? r.top - S * (F - 1) - 14 : r.top - 4; rect = { x: r.left - 8, y: top, w: r.width + 16, h: innerHeight - top }; }
-      const rects = [{ x: Math.floor(rect.x), y: Math.floor(rect.y), w: Math.ceil(rect.w), h: Math.ceil(rect.h) }];
-      const sig = JSON.stringify(rects);
-      if (sig !== hitSig) { hitSig = sig; api.setHitRects(rects); }
+      const S = GD.cfg.dock.size, F = GD.cfg.dock.magnify, x0 = (innerWidth - L.base) / 2, ex = S * (F - 1) * 2;
+      let r;
+      if (drag) r = { x: 0, y: 0, w: innerWidth, h: innerHeight };
+      else if (wrap.classList.contains('hidden') && !hovered) r = { x: innerWidth * 0.2, y: innerHeight - 3, w: innerWidth * 0.6, h: 3 };
+      else { const top = innerHeight - BOT - S - 20 - (hovered ? S * (F - 1) : 0); r = { x: x0 - (hovered ? ex : 4), y: top, w: L.base + (hovered ? ex * 2 : 8), h: innerHeight - top }; }
+      const rects = [{ x: Math.floor(r.x), y: Math.floor(r.y), w: Math.ceil(r.w), h: Math.ceil(r.h) }];
+      const g = JSON.stringify(rects);
+      if (g !== hitSig) { hitSig = g; api.setHitRects(rects); }
     }
     setInterval(reportHits, 1000);
-    api.on('hit', (v) => { if (libOn) return; if (v) { if (!hovered) { measure(); setHover(true); } } else setHover(false); });
+    // у нижнего края ждём чуть-чуть: случайно задел край — панель не выскочит
+    const enter = () => { clearTimeout(showT); if (wrap.classList.contains('hidden')) showT = setTimeout(() => setHover(true), 130); else setHover(true); };
+    const leave = () => { clearTimeout(showT); setHover(false); };
+    api.on('hit', (v) => { if (libOn || drag) return; v ? enter() : leave(); });
 
     function setHover(v) {
       if (v === hovered) return;
       hovered = v;
-      if (!libOn) api.dockHover(v);
-      if (!v) { base.forEach(({ n }) => { n.style.width = n.style.height = ''; }); setTimeout(() => GD.updateGlass(), 160); }
-      updateVis();
-      setTimeout(reportHits, 30); setTimeout(reportHits, 520);
-    }
-    function magnify(mx) {
-      const S = GD.cfg.dock.size, F = Math.max(1, GD.cfg.dock.magnify), range = S * 2.6;
-      for (const { n, cx } of base) {
-        const dist = Math.abs(mx - cx);
-        const k = dist < range ? Math.cos((dist / range) * Math.PI / 2) : 0;
-        n.style.width = n.style.height = (S * (1 + (F - 1) * k * k)).toFixed(1) + 'px';
-      }
-      GD.updateGlass();
+      if (v && L.h < 0.05) L.mx = L.tx;
+      if (!v) setTip(null);
+      kick(); updateVis();
+      reportHits(); setTimeout(reportHits, 540);
     }
     window.addEventListener('mousemove', (e) => {
-      if (libOn) return;
-      const r = dock.getBoundingClientRect();
-      const S = GD.cfg.dock.size, F = GD.cfg.dock.magnify;
-      const hiddenNow = wrap.classList.contains('hidden');
-      const top = hovered ? r.top - S * (F - 1) - 10 : r.top;
-      const inside = !hiddenNow && e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= top && e.clientY <= innerHeight;
-      const edge = hiddenNow && e.clientY >= innerHeight - 5 && e.clientX >= r.left - 40 && e.clientX <= r.right + 40;
-      if (inside || edge) {
-        if (!hovered) { measure(); setHover(true); }
-        if (inside) magnify(e.clientX);
-      } else setHover(false);
+      if (libOn || drag) return;
+      L.tx = e.clientX;
+      const S = GD.cfg.dock.size;
+      if (wrap.classList.contains('hidden')) { if (e.clientY >= innerHeight - 4) enter(); return; }
+      const top = innerHeight - BOT - S - 20 - (hovered ? S * (GD.cfg.dock.magnify - 1) : 0);
+      const inside = e.clientX >= L.x - 6 && e.clientX <= L.x + L.w + 6 && e.clientY >= top;
+      if (!inside) { leave(); return; }
+      if (!hovered) setHover(true);
+      let near = null; for (const o of L.its) if (Math.abs(e.clientX - o.x) <= (S * o.s + GAPX) / 2) near = o;
+      setTip(near); kick();
     });
-    document.addEventListener('mouseleave', () => { if (!libOn) setHover(false); });
+    document.addEventListener('mouseleave', () => { if (!libOn && !drag) leave(); });
+    addEventListener('resize', () => { if (!libOn) { layout(true); hitSig = ''; reportHits(); } });
 
     /* Прокрутка / свайп над доком открывает библиотеку */
     let wheelAcc = 0, wheelT;
@@ -211,7 +334,7 @@
       if (wheelAcc > 60) { wheelAcc = 0; api.libraryOpen(); }
     }, { passive: false });
 
-    api.on('dock:smart', (v) => { smart = v; updateVis(v ? 900 : 0); });
+    api.on('dock:smart', (v) => { smart = v; updateVis(v ? 260 : 0); });
 
     /* ---------------- Библиотека ---------------- */
     const lib = document.getElementById('lib'), q = document.getElementById('q'), lbBody = document.getElementById('lbBody');
@@ -309,9 +432,10 @@
     window.addEventListener('keydown', (e) => { if (libOn && e.target !== q && e.key.length === 1) q.focus(); });
     document.getElementById('lbIn').addEventListener('click', (e) => { if (!e.target.closest('[data-id],[data-cat],.lb-search,.lb-modes,button')) api.libraryClose(); });
 
-    GD.on('config', () => { render(); updateVis(0); });
+    GD.on('config', () => { render(); layout(); updateVis(0); });
     render();
-    updateVis(1500);
+    requestAnimationFrame(() => requestAnimationFrame(() => { wrap.classList.remove('boot'); }));
+    updateVis(1800);
   })();
   </script>
 </body>

@@ -79,36 +79,79 @@ const Icons = (() => {
       <rect x="2.5" y="2.5" width="95" height="95" rx="22.5" fill="none" stroke="url(#${id}h)" stroke-width="1.4"/></svg>`;
   }
 
+  /* Значки GlassDesk — одна семья: спокойный тёмный или ледяной тон, белый рисунок, одинаковая толщина линий */
   function app(kind) {
     const id = u();
+    const G = (d, w = 5.5) => `<g fill="none" stroke="#fff" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${d}</g>`;
     switch (kind) {
-      case 'files': return tile(id, '#5ac8fa', '#0a6cff',
-        `<path d="M22 34a6 6 0 0 1 6-6h14l6 6h24a6 6 0 0 1 6 6v28a6 6 0 0 1-6 6H28a6 6 0 0 1-6-6z" fill="#fff" opacity=".35"/>
-         <path d="M22 42a6 6 0 0 1 6-6h44a6 6 0 0 1 6 6v26a6 6 0 0 1-6 6H28a6 6 0 0 1-6-6z" fill="#fff"/>`);
-      case 'settings': return tile(id, '#a1a1aa', '#52525b',
-        `<path d="${gear(50, 50, 30, 25, 12)}" fill="#e4e4e7"/><circle cx="50" cy="50" r="18" fill="#71717a"/><circle cx="50" cy="50" r="10" fill="#e4e4e7"/>`);
-      case 'wsettings': return tile(id, '#64748b', '#1e293b',
-        `<path d="${gear(50, 50, 28, 23, 10)}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><circle cx="50" cy="50" r="9" fill="none" stroke="#fff" stroke-width="5"/>`);
-      case 'trash': return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><defs>
-          <linearGradient id="${id}t" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".5" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#fff" stop-opacity=".5"/></linearGradient></defs>
-          <path d="M24 26h52l-5 62a6 6 0 0 1-6 5H35a6 6 0 0 1-6-5z" fill="url(#${id}t)" stroke="#fff" stroke-opacity=".85" stroke-width="2"/>
-          <rect x="20" y="16" width="60" height="9" rx="4.5" fill="#fff" fill-opacity=".8"/>
-          <path d="M40 38v44M50 38v44M60 38v44" stroke="#fff" stroke-opacity=".7" stroke-width="2.5" stroke-linecap="round"/></svg>`;
-      case 'library': return tile(id, '#3a3a40', '#1c1c20',
-        `<rect x="22" y="22" width="24" height="24" rx="7" fill="#ff9f0a"/><rect x="54" y="22" width="24" height="24" rx="7" fill="#30d158"/>
-         <rect x="22" y="54" width="24" height="24" rx="7" fill="#0a84ff"/><rect x="54" y="54" width="24" height="24" rx="7" fill="#ff375f"/>`);
-      case 'add': return tile(id, 'rgba(255,255,255,.35)', 'rgba(255,255,255,.12)', `<path d="M50 30v40M30 50h40" stroke="#fff" stroke-width="7" stroke-linecap="round"/>`);
-      default: return tile(id, '#8e8e93', '#48484a', `<text x="50" y="64" text-anchor="middle" font-size="44" font-family="Inter,Segoe UI" font-weight="700" fill="#fff">${(kind || '?')[0].toUpperCase()}</text>`);
+      case 'files': return tile(id, '#8fc4ea', '#3f7fb8',
+        `<path d="M24 36a6 6 0 0 1 6-6h12.500l6.500 7H70a6 6 0 0 1 6 6v5H24z" fill="#fff" opacity=".55"/><rect x="22" y="43" width="56" height="31" rx="6.500" fill="#fff"/>`);
+      case 'settings': return tile(id, '#e9f3fc', '#a9c9e4', // GlassDesk: снежинка
+        `<g fill="none" stroke="#2b4f73" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M50 23v54M26.600 36.500l46.800 27M73.400 36.500l-46.800 27"/><path d="m42.500 28.500 7.500 6.500 7.500-6.500M42.500 71.500l7.500-6.500 7.500 6.500M27.600 46.700l9.400-3.300-1.900-9.800M64.900 66.400 63 56.600l9.400-3.300M27.600 53.300l9.400 3.300-1.900 9.800M64.900 33.600 63 43.400l9.400 3.300" stroke-width="4"/></g>`);
+      case 'wsettings': return tile(id, '#5d6b7c', '#2a3340', G('<path d="M26 36h26M68 36h6M26 64h6M48 64h26"/><circle cx="60" cy="36" r="7.500"/><circle cx="40" cy="64" r="7.500"/>'));
+      case 'trash': return tile(id, '#5d6b7c', '#2a3340', G('<path d="M28 35h44M43 35v-7h14v7M34 35l3 38h26l3-38M45.500 46v16M54.500 46v16"/>', 5));
+      case 'library': return tile(id, '#3b4654', '#1a212b',
+        [[27, 27], [53, 27], [27, 53], [53, 53]].map(([x, y], i) => `<rect x="${x}" y="${y}" width="20" height="20" rx="6" fill="${i === 0 ? '#badcf5' : '#fff'}" fill-opacity="${[1, .92, .92, .5][i]}"/>`).join(''));
+      case 'add': return tile(id, 'rgba(255,255,255,.35)', 'rgba(255,255,255,.12)', G('<path d="M50 32v36M32 50h36"/>', 7));
+      default: return tile(id, '#5d6b7c', '#2a3340', `<text x="50" y="64" text-anchor="middle" font-size="44" font-family="Inter,Segoe UI" font-weight="700" fill="#fff">${(kind || '?')[0].toUpperCase()}</text>`);
     }
   }
 
   function letterTile(name) {
-    const colors = [['#ff6b6b', '#c92a2a'], ['#ffa94d', '#e8590c'], ['#69db7c', '#2b8a3e'], ['#4dabf7', '#1864ab'], ['#b197fc', '#6741d9'], ['#f783ac', '#c2255c']];
+    const colors = [['#6f86a3', '#3d4f69'], ['#7f8fb8', '#48547e'], ['#6fa3a3', '#36605f'], ['#a38bb0', '#5f4a70'], ['#b0908b', '#6d4f4b'], ['#8fa07c', '#526142']];
     let h = 0; for (const ch of name || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     const [a, b] = colors[h % colors.length];
     const id = u();
     return tile(id, a, b, `<text x="50" y="66" text-anchor="middle" font-size="46" font-family="Inter,Segoe UI" font-weight="700" fill="#fff">${GD.esc((name || '?')[0].toUpperCase())}</text>`);
   }
 
-  return { weather, wmo, app, letterTile };
+  /* Единый набор тонких значков для всей программы */
+  const LINES = {
+    home: '<path d="M4 11.2 12 4.5l8 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/><path d="M9.5 20.5v-6h5v6"/>',
+    widgets: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/>',
+    glass: '<path d="M12 3.8c3.4 4.1 5.8 7.1 5.8 10.2a5.8 5.8 0 0 1-11.6 0c0-3.1 2.4-6.1 5.8-10.2z"/><path d="M9.2 14.4a2.9 2.9 0 0 0 2.4 2.7"/>',
+    wallpaper: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.6" cy="9.8" r="1.5"/><path d="m4 17 5-4.6 3.6 3.2 3-2.6 4.9 4"/>',
+    dock: '<rect x="3" y="13" width="18" height="6.5" rx="2.4"/><path d="M7 16.2h.01M12 16.2h.01M17 16.2h.01" stroke-width="2.4"/><path d="M12 4.5v5M9.8 7.4 12 9.5l2.2-2.1"/>',
+    snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="m9.7 4.6 2.3 2 2.3-2M9.7 19.4l2.3-2 2.3 2M4.6 11l2.9-1L6.9 7M17.1 17l-.6-3 2.9-1M4.6 13l2.9 1-.6 3M17.1 7l-.6 3 2.9 1"/>',
+    system: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/>',
+    search: '<circle cx="10.8" cy="10.8" r="6"/><path d="m15.4 15.4 4.4 4.4"/>',
+    sidebar: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/>',
+    clock: '<circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3 2"/>',
+    analog: '<circle cx="12" cy="12" r="8.2"/><path d="M12 7v5l-2.8 2.4M12 3.8v1M12 19.2v1M3.8 12h1M19.2 12h1"/>',
+    calendar: '<rect x="4" y="5.2" width="16" height="14.8" rx="2.6"/><path d="M4 9.8h16M8.4 3.6v3M15.6 3.6v3"/>',
+    weather: '<path d="M7.2 18.6h9.2a3.9 3.9 0 0 0 .6-7.7 5.6 5.6 0 0 0-10.7-1 4.4 4.4 0 0 0 .9 8.7z"/>',
+    notes: '<path d="M6.5 4h11A1.5 1.5 0 0 1 19 5.5V15l-5 5H6.5A1.5 1.5 0 0 1 5 18.5v-13A1.5 1.5 0 0 1 6.5 4z"/><path d="M8.6 8.6h6.8M8.6 12.2h4.4M14 20v-5h5"/>',
+    todo: '<circle cx="12" cy="12" r="8.2"/><path d="m8.5 12.3 2.4 2.4 4.7-5"/>',
+    photo: '<rect x="4" y="4.5" width="16" height="15" rx="2.6"/><circle cx="9" cy="9.4" r="1.4"/><path d="m4.6 17 4.7-4.4 3.3 3 2.6-2.2 4.3 3.7"/>',
+    countdown: '<path d="M7 3.8h10M7 20.2h10M8 3.8c0 4 4 5 4 8.2 0-3.2 4-4.2 4-8.2M8 20.2c0-4 4-5 4-8.2 0 3.2 4 4.2 4 8.2"/>',
+    music: '<path d="M9.4 17.4V6.2l9.2-1.9v11"/><circle cx="7" cy="17.4" r="2.4"/><circle cx="16.2" cy="15.3" r="2.4"/>',
+    text: '<path d="M5 7V5h14v2M12 5v14M9.4 19h5.2"/>',
+    pomodoro: '<circle cx="12" cy="13.4" r="7"/><path d="M12 9.6v3.8l2.4 1.5M9.6 3.6h4.8"/>',
+    ringclock: '<circle cx="12" cy="12" r="8" stroke-dasharray="1.2 2.95" stroke-width="2.2"/><path d="M12 8.6V12l2.2 1.4"/>',
+    dayname: '<path d="M4 7.5h16M4 12h10M4 16.5h13"/>',
+    folder: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.6 8.6h.01M15.4 8.6h.01M8.6 15.4h.01M15.4 15.4h.01" stroke-width="3"/>',
+    ball: '<circle cx="12" cy="14" r="6.6"/><path d="M6.4 11.2a5.8 5.8 0 0 1 11.2 0z"/><circle cx="12" cy="4.2" r="1.3"/><path d="M10 14.6h.01M14 14.600h.01" stroke-width="2.200"/>',
+    dust: '<path d="M7 8h.01M13 5h.01M18 10h.01M10 13h.01M15.500 16h.01M6 18h.01" stroke-width="2.800"/>',
+    comet: '<path d="M19 5 11 13M20 11l-5 5M13 4 8 9"/><circle cx="7.500" cy="16.500" r="2.600"/>',
+    rain: '<path d="M7.2 14.6h9.2a3.6 3.6 0 0 0 .6-7.1 5.4 5.4 0 0 0-10.4-.9 4 4 0 0 0 .6 8z"/><path d="m8.6 17.6-.9 2.4M12.6 17.6l-.9 2.4M16.6 17.6l-.9 2.4"/>',
+    fog: '<path d="M4 8.5h12M7 12h13M4 15.5h9M16 15.5h4"/>',
+    stars: '<path d="m11 4 1.7 4.7 4.8 1.7-4.8 1.7L11 16.8l-1.7-4.7-4.8-1.7 4.8-1.7zM18.4 15.6l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+    aurora: '<path d="M4 18c2-7 3.4-11 5-11s1.4 7 3 7 1.8-9 3.6-9S18.600 11 20 18"/>',
+    sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3.6v2M12 18.400v2M3.600 12h2M18.400 12h2M6 6l1.400 1.400M16.600 16.600 18 18M6 18l1.400-1.400M16.600 7.400 18 6"/>',
+    chev: '<path d="m9.500 6 6 6-6 6"/>',
+    back: '<path d="m14.500 6-6 6 6 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="m5.500 12.500 4.200 4.200L18.500 7.500"/>',
+    close: '<path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/>',
+    expand: '<path d="M14 4.500h5.500V10M10 19.500H4.500V14M19 5l-5.500 5.500M5 19l5.500-5.500"/>',
+    edit: '<path d="M4.500 19.500l1-4L16 5a2 2 0 0 1 3 3L8.500 18.500z"/>',
+    trash: '<path d="M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7"/>',
+    refresh: '<path d="M19 6v4.500h-4.500M5 18v-4.500h4.500"/><path d="M18.600 10.500A7 7 0 0 0 6.400 8M5.400 13.500A7 7 0 0 0 17.600 16"/>',
+    key: '<rect x="3.500" y="7" width="17" height="10.500" rx="2.400"/><path d="M7 10.500h.01M10.300 10.500h.01M13.700 10.500h.01M17 10.500h.01M8.500 14h7"/>',
+    power: '<path d="M12 4v7.500"/><path d="M7.400 7a7 7 0 1 0 9.200 0"/>',
+    play: '<path d="M8 5.500v13l10.500-6.500z"/>'
+  };
+  const line = (n, s = 18) => `<svg class="li" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${LINES[n] || ''}</svg>`;
+
+  return { weather, wmo, app, letterTile, line };
 })();

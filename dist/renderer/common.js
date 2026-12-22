@@ -22,6 +22,9 @@ GD.init = async function () {
   return s;
 };
 
+/* Один цвет на всю программу: виджеты, панель, настройки */
+GD.ACCENTS = { ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
+
 GD.applyVars = function () {
   const g = GD.cfg.glass, e = GD.cfg.effects, r = document.documentElement;
   const st = g.style || 'clear';
@@ -37,6 +40,8 @@ GD.applyVars = function () {
   r.style.setProperty('--glare', ((g.glare ?? 40) / 100).toFixed(2));
   r.style.setProperty('--shade', ((g.shade ?? 8) / 100).toFixed(2));
   r.style.setProperty('--noise', ((g.noise || 0) / 100).toFixed(2));
+  const ac = GD.ACCENTS[(GD.cfg.look || {}).accent] || GD.ACCENTS.ice;
+  r.style.setProperty('--ac', st === 'light' ? '32, 92, 140' : ac[1]);
   r.classList.toggle('lens-edge', g.lens === 'edge');
   r.classList.toggle('fx-appear', !!e.appear);
   r.classList.toggle('fx-jiggle', !!e.jiggle);
@@ -52,6 +57,7 @@ GD.loadWall = function (w) {
     GD.emit('wallready');
   };
   img.src = w.url;
+  GD.sampleWall(w.url);
 };
 
 /* Положение обоев на экране — как Windows рисует их в режиме «Заполнение» */
@@ -73,64 +79,74 @@ GD.alignWall = function (node, rect, pad) {
   node.style.backgroundPosition = `${w.ox - sx}px ${w.oy - sy}px`;
 };
 
-/* Карта смещения для эффекта линзы: края стекла преломляют фон внутрь */
-GD.makeMap = function (W, H, R, bezel) {
-  const key = [W, H, R, bezel].join('x');
-  if (GD._maps[key]) return GD._maps[key];
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  const im = ctx.createImageData(W, H), d = im.data;
-  new Uint32Array(d.buffer).fill(0xFF808080); // середина: «без смещения»
+/* Геометрия стекла. Карта линзы и маска кромки собраны из трёх кусков (левый край, середина, правый край)
+   и считаются в двойном разрешении: край гладкий, а при изменении ширины ничего не пересчитывается. */
+GD.LS = 2;
+GD.capOf = (R, bezel) => Math.ceil(Math.max(R, bezel)) + 4;
+function edgeDist(px, py, hw, hh, r) {
+  const qx = Math.abs(px) - (hw - r), qy = Math.abs(py) - (hh - r);
+  return [-(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r), qx, qy];
+}
+/* кусок [x0, x0+w) стекла размером W×H; paint(d, i, dist, nx, ny) */
+function slice(W, H, R, x0, w, base, paint) {
+  const S = GD.LS, c = document.createElement('canvas');
+  c.width = Math.round(w * S); c.height = Math.round(H * S);
+  const x = c.getContext('2d'), im = x.createImageData(c.width, c.height), d = im.data;
+  new Uint32Array(d.buffer).fill(base);
   const hw = W / 2, hh = H / 2, r = Math.min(R, hw, hh);
-  // считаем только полосу у края — внутри всё равно ничего не смещается (так в разы быстрее)
-  const m = Math.ceil(Math.max(bezel, r)) + 2;
-  for (let y = 0; y < H; y++) {
-    const band = y < m || y >= H - m;
-    for (let x = 0; x < W; x++) {
-      if (!band && x === m && W - m > m) x = W - m;
-      const px = x + 0.5 - hw, py = y + 0.5 - hh;
-      const qx = Math.abs(px) - (hw - r), qy = Math.abs(py) - (hh - r);
-      const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-      const inn = Math.min(Math.max(qx, qy), 0);
-      const dist = -(out + inn - r); // >0 внутри
-      if (dist >= bezel) continue;
-      let nx = 0, ny = 0;
-      if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy) || 1; nx = qx / l; ny = qy / l; }
-      else if (qx > qy) { nx = 1; } else { ny = 1; }
-      nx *= px < 0 ? -1 : 1; ny *= py < 0 ? -1 : 1;
-      const t = 1 - Math.max(0, dist) / bezel;
-      const mag = 1 - Math.sqrt(Math.max(0, 1 - t * t)); // профиль скруглённой линзы
-      const i = (y * W + x) * 4;
-      d[i] = 128 - nx * mag * 127;
-      d[i + 1] = 128 - ny * mag * 127;
-    }
-  }
-  ctx.putImageData(im, 0, 0);
-  const url = c.toDataURL();
-  GD._maps[key] = url;
-  return url;
-};
-
-/* Маска «кромки» для стекла Apple: непрозрачна у самого края и плавно исчезает к середине */
-GD.rimMask = function (W, H, R, bz) {
-  const key = ['rim', W, H, R, bz].join('x');
-  if (GD._maps[key]) return GD._maps[key];
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d'), im = x.createImageData(W, H), d = im.data;
-  const hw = W / 2, hh = H / 2, r = Math.min(R, hw, hh), m = Math.ceil(Math.max(bz, r)) + 2;
-  for (let j = 0; j < H; j++) {
-    const band = j < m || j >= H - m;
-    for (let i = 0; i < W; i++) {
-      if (!band && i === m && W - m > m) i = W - m;
-      const px = i + 0.5 - hw, py = j + 0.5 - hh, qx = Math.abs(px) - (hw - r), qy = Math.abs(py) - (hh - r);
-      const dist = -(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r);
-      const t = Math.max(0, Math.min(1, 1 - dist / bz));
-      d[(j * W + i) * 4 + 3] = Math.round(200 * t * t);
-    }
+  for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) {
+    const px = x0 + (i + 0.5) / S - hw, py = (j + 0.5) / S - hh;
+    const [dist, qx, qy] = edgeDist(px, py, hw, hh, r);
+    let nx = 0, ny = 0;
+    if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy) || 1; nx = qx / l; ny = qy / l; }
+    else if (qx > qy) nx = 1; else ny = 1;
+    paint(d, (j * c.width + i) * 4, dist, px < 0 ? -nx : nx, py < 0 ? -ny : ny);
   }
   x.putImageData(im, 0, 0);
-  return (GD._maps[key] = c.toDataURL());
+  return c.toDataURL();
+}
+GD.lensParts = function (W, H, R, bezel) {
+  const cap = GD.capOf(R, bezel), whole = W < cap * 2 + 4;
+  const key = whole ? ['w', W, H, R, bezel].join('x') : ['s', H, R, bezel].join('x');
+  if (GD._maps[key]) return GD._maps[key];
+  const lens = (d, i, dist, nx, ny) => {
+    if (dist >= bezel) return;
+    const t = 1 - Math.max(0, dist) / bezel, mag = 1 - Math.sqrt(Math.max(0, 1 - t * t)); // профиль скруглённой линзы
+    d[i] = 128 - nx * mag * 127; d[i + 1] = 128 - ny * mag * 127;
+  };
+  const rim = (d, i, dist) => { const t = Math.max(0, Math.min(1, 1 - dist / bezel)); d[i + 3] = Math.round(235 * t * t); };
+  const V = cap * 2 + 8, G = 0xFF808080;
+  return (GD._maps[key] = whole
+    ? { whole, cap, map: slice(W, H, R, 0, W, G, lens), rim: slice(W, H, R, 0, W, 0, rim) }
+    : { whole, cap, l: slice(V, H, R, 0, cap, G, lens), r: slice(V, H, R, V - cap, cap, G, lens), m: slice(V, H, R, cap, 4, G, lens),
+        rl: slice(V, H, R, 0, cap, 0, rim), rr: slice(V, H, R, V - cap, cap, 0, rim), rm: slice(V, H, R, cap, 4, 0, rim) });
+};
+
+/* Яркость обоев под стеклом: на светлом фоне стекло само становится темнее, чтобы белый текст всегда читался */
+GD.sampleWall = function (url) {
+  GD.lum = null;
+  const im = new Image(); im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = 96; c.height = Math.max(8, Math.round(96 * im.naturalHeight / im.naturalWidth));
+      const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height);
+      const d = x.getImageData(0, 0, c.width, c.height).data, L = new Float32Array(c.width * c.height);
+      for (let i = 0; i < L.length; i++) L[i] = (d[i * 4] * 0.2126 + d[i * 4 + 1] * 0.7152 + d[i * 4 + 2] * 0.0722) / 255;
+      GD.lum = { L, w: c.width, h: c.height };
+      GD.updateGlass();
+    } catch (e) { /* картинка с другого источника — остаётся обычное затемнение */ }
+  };
+  im.src = url;
+};
+GD.lumAt = function (rect) {
+  const w = GD.wallRect(), m = GD.lum;
+  if (!w || !m) return null;
+  const k = m.w / w.dw, X = GD.winPos.x - GD.display.x + rect.left - w.ox, Y = GD.winPos.y - GD.display.y + rect.top - w.oy;
+  const x0 = Math.max(0, Math.floor(X * k)), x1 = Math.min(m.w - 1, Math.floor((X + rect.width) * k));
+  const y0 = Math.max(0, Math.floor(Y * k)), y1 = Math.min(m.h - 1, Math.floor((Y + rect.height) * k));
+  let s = 0, n = 0, mx = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const v = m.L[y * m.w + x]; s += v; n++; if (v > mx) mx = v; }
+  return n ? (s / n) * 0.6 + mx * 0.4 : null;
 };
 
 /* Плавная перестановка списка (FLIP): запоминаем, где были строки с data-id, перерисовываем и «доезжаем» на новые места.
@@ -177,55 +193,79 @@ GD.tap = function (el, fn, delay = 230) {
   el.addEventListener('dblclick', () => clearTimeout(t));
 };
 
+/* o.rect — где элемент стоит на самом деле (без анимаций), o.still — положение не зависит от transform */
 GD.glass = function (el, o = {}) {
   el.classList.add('glass');
   const id = 'lg' + (++GD._n) + Math.random().toString(36).slice(2, 6);
   el.insertAdjacentHTML('afterbegin',
-    `<div class="g-lens"><div class="g-filt" style="filter:url(#${id})"><div class="g-bg"></div></div><div class="g-rimbox" style="filter:url(#${id}) blur(1.5px) saturate(1.2) brightness(1.06)"><div class="g-rim"></div></div></div><div class="g-tint"></div><div class="g-shine"></div>` +
-    `<svg class="g-svg" aria-hidden="true"><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">` +
-    `<feImage preserveAspectRatio="none" x="0" y="0" result="map"/>` +
-    `<feDisplacementMap in="SourceGraphic" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter></svg>`);
-  const rec = {
-    el, o, id,
-    bg: el.querySelector(':scope > .g-lens .g-bg'),
-    rim: el.querySelector(':scope > .g-lens .g-rim'),
-    rimbox: el.querySelector(':scope > .g-lens .g-rimbox'),
-    feImage: el.querySelector(':scope > .g-svg feImage'),
-    disp: el.querySelector(':scope > .g-svg feDisplacementMap'),
-    key: '', t: 0,
-  };
+    `<div class="g-lens"><div class="g-filt"><div class="g-bg"></div></div><div class="g-rimbox" style="filter:url(#${id}) blur(.9px)"><div class="g-rim"></div></div></div><div class="g-tint"></div><div class="g-shine"></div>` +
+    `<svg class="g-svg" aria-hidden="true"><filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse"></filter></svg>`);
+  const q = (s) => el.querySelector(':scope > ' + s);
+  const rec = { el, o, id, bg: q('.g-lens .g-bg'), rim: q('.g-lens .g-rim'), filt: q('.g-lens .g-filt'), rimbox: q('.g-lens .g-rimbox'), filter: q('.g-svg filter'), key: '', wh: '', mode: '', t: 0 };
   GD.glassEls.push(rec);
   GD.updateGlass();
   return rec;
 };
 
-GD.updateGlass = function () {
-  document.querySelectorAll('.wall-align').forEach((n) => GD.alignWall(n, n.getBoundingClientRect(), 0));
-  for (const g of GD.glassEls) {
+const fe = (res, href) => `<feImage preserveAspectRatio="none" result="${res}" y="0" href="${href}"/>`;
+function buildLens(g, W, H, R, bezel, edge) {
+  const p = GD.lensParts(W, H, R, bezel); g.parts = p;
+  g.filter.innerHTML = (p.whole ? fe('map', p.map)
+    : fe('m', p.m) + fe('l', p.l) + fe('r', p.r) + '<feMerge result="map"><feMergeNode in="m"/><feMergeNode in="l"/><feMergeNode in="r"/></feMerge>') +
+    '<feDisplacementMap in="SourceGraphic" in2="map" xChannelSelector="R" yChannelSelector="G"/>';
+  g.imgs = [...g.filter.querySelectorAll('feImage')]; g.disp = g.filter.querySelector('feDisplacementMap');
+  if (edge) {
+    const s = g.rimbox.style, u = (x) => `url(${x})`;
+    s.webkitMaskRepeat = 'no-repeat';
+    if (p.whole) { s.webkitMaskImage = u(p.rim); s.webkitMaskSize = '100% 100%'; s.webkitMaskPosition = '0 0'; }
+    else {
+      s.webkitMaskImage = [p.rl, p.rr, p.rm].map(u).join(',');
+      s.webkitMaskSize = `${p.cap}px 100%, ${p.cap}px 100%, calc(100% - ${p.cap * 2 - 0.5}px) 100%`;
+      s.webkitMaskPosition = `0 0, 100% 0, ${p.cap - 0.25}px 0`;
+    }
+  }
+}
+function sizeLens(g, W, H) {
+  const p = g.parts, set = (n, x, w) => { n.setAttribute('x', x); n.setAttribute('width', w); n.setAttribute('height', H); };
+  if (p.whole) set(g.imgs[0], 0, W);
+  else { set(g.imgs[0], 0, W); set(g.imgs[1], 0, p.cap); set(g.imgs[2], W - p.cap, p.cap); }
+}
+
+GD.updateGlass = function (only) {
+  if (!only) document.querySelectorAll('.wall-align').forEach((n) => GD.alignWall(n, n.getBoundingClientRect(), 0));
+  const cg = GD.cfg.glass, edge = cg.lens === 'edge';
+  for (const g of only ? [only] : GD.glassEls) {
     if (!g.el.isConnected) continue;
-    const rect = g.el.getBoundingClientRect();
     const W = Math.round(g.el.offsetWidth), H = Math.round(g.el.offsetHeight);
     if (!W || !H) continue;
-    GD.alignWall(g.bg, rect, 60);
-    const edge = GD.cfg.glass.lens === 'edge';
-    if (edge) GD.alignWall(g.rim, rect, 60);
-    const radius = parseFloat(getComputedStyle(g.el).borderTopLeftRadius) || 0;
-    const refr = (GD.cfg.glass.refraction ?? 55);
-    g.feImage.setAttribute('width', W);
-    g.feImage.setAttribute('height', H);
-    g.disp.setAttribute('scale', (refr * (edge ? 0.9 : 0.9)).toFixed(1));
-    // у стекла Apple линза — только тонкая полоса по краю, середина чистая
-    const bezel = edge ? 14 : Math.round(Math.max(10, Math.min(40, radius * 0.95, Math.min(W, H) * 0.3)));
-    const key = [W, H, Math.round(radius), bezel, edge].join('x');
-    if (key !== g.key) {
-      // во время анимаций размеров карта растягивается, а пересчитывается, когда размер устоялся
-      clearTimeout(g.t);
-      const gen = () => {
-        g.key = key; g.feImage.setAttribute('href', GD.makeMap(W, H, Math.round(radius), bezel));
-        if (edge) { g.rimbox.style.webkitMaskImage = `url(${GD.rimMask(W, H, Math.round(radius), bezel)})`; g.rimbox.style.webkitMaskSize = `${W}px ${H}px`; }
-      };
-      if (!g.key) gen(); else g.t = setTimeout(gen, 140);
+    const rect = g.o.rect ? g.o.rect() : g.el.getBoundingClientRect();
+    if (!g.live) { GD.alignWall(g.bg, rect, 60); if (edge) GD.alignWall(g.rim, rect, 60); }
+    if (!only || g.radius == null) {
+      g.radius = Math.round(parseFloat(getComputedStyle(g.el).borderTopLeftRadius) || 0);
+      if (g.o.auto !== false) {
+        // 0.35 — тёмный фон, дальше чем светлее, тем сильнее затемнение
+        const L = GD.lumAt({ left: rect.left, top: rect.top, width: W, height: H });
+        const base = (cg.shade ?? 8) / 100;
+        if (L != null && cg.style !== 'light') g.el.style.setProperty('--shade', Math.min(0.62, base + Math.max(0, L - 0.35) * 0.4).toFixed(3)); else g.el.style.removeProperty('--shade');
+      }
     }
+    const mode = edge ? 'edge' : 'full';
+    if (g.mode !== mode) { g.mode = mode; g.filt.style.filter = edge ? 'none' : `url(#${g.id}) blur(.5px)`; g.key = ''; }
+    // у стекла Apple линза — только тонкая полоса по краю, середина чистая
+    const bezel = edge ? 12 : Math.round(Math.max(10, Math.min(40, g.radius * 0.95, Math.min(W, H) * 0.3)));
+    const small = W < GD.capOf(g.radius, bezel) * 2 + 4;
+    const key = [small ? W : 's', H, g.radius, bezel].join('x');
+    if (key !== g.key) {
+      clearTimeout(g.t);
+      const gen = () => { g.key = key; buildLens(g, W, H, g.radius, bezel, edge); g.wh = ''; sizeLens(g, W, H); g.disp.setAttribute('scale', g.sc); };
+      g.sc = ((cg.refraction ?? 55) * 0.9).toFixed(1);
+      if (!g.key) gen(); else g.t = setTimeout(gen, 120);
+      continue;
+    }
+    const wh = W + 'x' + H;
+    if (wh !== g.wh) { g.wh = wh; sizeLens(g, W, H); }
+    const sc = ((cg.refraction ?? 55) * 0.9).toFixed(1);
+    if (sc !== g.sc || !g.disp.hasAttribute('scale')) { g.sc = sc; g.disp.setAttribute('scale', sc); }
   }
 };
 
@@ -237,7 +277,7 @@ GD.interactive = function (el, { tilt = true, max = 6 } = {}) {
     el.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
     el.style.setProperty('--my', (y * 100 - 30).toFixed(1) + '%');
     el.style.setProperty('--gx', (14 + x * 40).toFixed(1) + '%');
-    if (tilt && GD.cfg.effects.tilt && !GD.editMode) {
+    if (tilt && GD.cfg.effects.tilt && !GD.editMode && !(GD.cfg.effects.snow && GD.cfg.effects.snowSettle !== false)) {
       el.style.transform = `perspective(700px) rotateX(${((0.5 - y) * max).toFixed(2)}deg) rotateY(${((x - 0.5) * max).toFixed(2)}deg) scale(1.015)`;
     }
   });

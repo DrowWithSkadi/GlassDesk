@@ -284,7 +284,7 @@ function calendarPanel(startKey) {
     let view = new Date((startKey || dkey(new Date())) + 'T12:00'); view.setDate(1);
     let sel = startKey || dkey(new Date()), tab = 'cal';
     root.innerHTML = `<div class="cp">
-      <div class="pnl-head"><div class="pnl-title"><span class="pnl-ic" style="background:#ff453a">📅</span>Календарь</div>
+      <div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('calendar', 19)}</span>Календарь</div>
         <div class="seg2"><button data-tab="cal" class="on">Месяц</button><button data-tab="subs">Расписания по ссылке</button></div></div>
       <div class="cp-body"></div></div>`;
     const body = root.querySelector('.cp-body');
@@ -483,7 +483,7 @@ Widgets.weather = {
 };
 
 /* ---------- Заметки: на виджете последняя заметка + быстрое дописывание, по двойному клику — все заметки ---------- */
-const NOTE_IC = `<svg width="13" height="13" viewBox="0 0 14 14"><rect x="1" y="1" width="12" height="12" rx="3" fill="#ffd60a"/><path d="M4 5h6M4 8h4" stroke="#7a5b00" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+const NOTE_IC = Icons.line('notes', 15);
 const noteTitle = (n) => (n.title || '').trim() || (n.text || '').trim().split('\n')[0].slice(0, 60) || 'Новая заметка';
 const noteBody = (n) => { const t = (n.text || '').trim(); return (n.title || '').trim() ? t : t.split('\n').slice(1).join('\n').trim(); };
 function normNotes(o) {
@@ -500,7 +500,7 @@ function notesPanel(wid, startId) {
     const save = () => { clearTimeout(t); t = setTimeout(() => api.updateWidget(wid, { opts: { notes } }), 350); };
     ctl.onClose = () => { clearTimeout(t); api.updateWidget(wid, { opts: { notes } }); };
     root.innerHTML = `<div class="np">
-      <div class="np-side"><div class="pnl-title"><span class="pnl-ic" style="background:#ffd60a">📝</span>Заметки</div>
+      <div class="np-side"><div class="pnl-title"><span class="pnl-ic">${Icons.line('notes', 19)}</span>Заметки</div>
         <div class="np-search"><input placeholder="Поиск" spellcheck="false"></div>
         <div class="np-list"></div><button class="np-new">＋ Новая заметка</button></div>
       <div class="np-ed"><div class="np-meta"><span class="np-date"></span><button class="np-del" title="Удалить заметку">Удалить</button></div>
@@ -536,7 +536,7 @@ Widgets.notes = {
     let notes = normNotes(w.opts);
     const n0 = () => latestNote(notes);
     el.innerHTML = `<div class="notes nw ${w.size}"><div class="n-top"><div class="lbl">${NOTE_IC}Заметки</div>
-      <div class="n-btns"><button data-a="new" title="Новая заметка">＋</button><button data-a="open" title="Все заметки">⤢</button></div></div>
+      <div class="n-btns"><button data-a="new" title="Новая заметка">${Icons.line('plus', 15)}</button><button data-a="open" title="Все заметки">${Icons.line('expand', 14)}</button></div></div>
       <div class="nw-body"><div class="nw-h"><b class="nw-t"></b><span class="nw-d"></span></div><div class="nw-txt"></div></div>
       <div class="nw-add"><span>＋</span><input placeholder="Дописать…" maxlength="200" spellcheck="false"></div></div>`;
     const q = (s) => el.querySelector(s), inp = q('.nw-add input');
@@ -580,14 +580,14 @@ Widgets.notes = {
 };
 
 /* ---------- Задачи: на виджете — галочки, добавить и удалить; двойной клик — полный список ---------- */
-const TD_IC = `<svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#0a84ff"/><path d="m4.8 8.2 2.2 2.2 4.4-4.6" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const TD_IC = Icons.line('todo', 15);
 function todoPanel(wid) {
   GD.panel((root, ctl) => {
     const getW = () => (GD.cfg.widgets || []).find((x) => x.id === wid) || { opts: {} };
     let items = ((getW().opts.items) || []).map((i) => ({ ...i })), hide = lsGet('gd-td-hide', false), t;
     const save = (now) => { clearTimeout(t); if (now) api.updateWidget(wid, { opts: { items } }); else t = setTimeout(() => api.updateWidget(wid, { opts: { items } }), 300); };
     ctl.onClose = () => save(true);
-    root.innerHTML = `<div class="tp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic" style="background:#0a84ff">✅</span>Задачи<small class="tp-cnt"></small></div>
+    root.innerHTML = `<div class="tp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('todo', 19)}</span>Задачи<small class="tp-cnt"></small></div>
       <div class="tp-tools"><button class="sbtn" data-a="hide"></button><button class="sbtn" data-a="clear">Убрать выполненные</button></div></div>
       <div class="tp-add"><span>＋</span><input placeholder="Новая задача — Enter, чтобы добавить" maxlength="140" spellcheck="false"></div>
       <div class="tp-list"></div></div>`;
@@ -662,7 +662,7 @@ const SIZE_IC = {
 function photoPanel(wid) {
   GD.panel((root, ctl) => {
     const getW = () => (GD.cfg.widgets || []).find((x) => x.id === wid) || { opts: {} };
-    root.innerHTML = `<div class="pp-w"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic" style="background:#30d158">🖼️</span>Фото</div></div>
+    root.innerHTML = `<div class="pp-w"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('photo', 19)}</span>Фото</div></div>
       <div class="pp-row"><span class="pp-l">Размер</span><div class="pp-sizes"></div></div>
       <div class="pp-grid"></div>
       <div class="pp-row"><span class="pp-l">Менять фото каждые</span><div class="seg2 pp-int"></div><span class="grow"></span><button class="sbtn red pp-clear">Убрать все</button></div></div>`;
@@ -741,7 +741,7 @@ Widgets.photo = {
 };
 
 /* ---------- Обратный отсчёт: свои события, считает до ближайшего ---------- */
-const CD_IC = `<svg width="14" height="14" viewBox="0 0 16 16"><path d="M8 1l1.8 4.2L14 6l-3.3 2.9.9 4.6L8 11.2 4.4 13.5l.9-4.6L2 6l4.2-.8z" fill="#ffd60a"/></svg>`;
+const CD_IC = Icons.line('countdown', 15);
 function cdEvents(o) {
   let list = (o.events && o.events.length) ? o.events.slice() : (o.date ? [{ id: 'c0', title: o.title || 'Событие', date: o.date }] : []);
   if (o.cal) for (const e of Ev.own()) list.push({ id: 'cal:' + e.id, title: e.title, date: e.date + 'T' + (e.time || '00:00'), fromCal: true });
@@ -753,7 +753,7 @@ function countdownPanel(wid) {
   GD.panel((root, ctl) => {
     const getW = () => (GD.cfg.widgets || []).find((x) => x.id === wid) || { opts: {} };
     const own = () => { const o = getW().opts || {}; return (o.events && o.events.length) ? o.events.slice() : (o.date ? [{ id: nid('c'), title: o.title || 'Событие', date: o.date }] : []); };
-    root.innerHTML = `<div class="cdp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic" style="background:#ff375f">⏳</span>Обратный отсчёт</div></div>
+    root.innerHTML = `<div class="cdp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('countdown', 19)}</span>Обратный отсчёт</div></div>
       <p class="cs-hint">Виджет считает до ближайшего события. Когда оно наступит, весь день будет «Сегодня! 🎉», а потом отсчёт сам перейдёт к следующему.</p>
       <div class="cdp-list"></div>
       <div class="pop-add cdp-add"><input type="text" class="ptext" placeholder="Название (ДР Тихона)" maxlength="60"><input type="datetime-local" class="pdate"><button class="padd">＋</button></div>
@@ -765,7 +765,7 @@ function countdownPanel(wid) {
       GD.flip(LB, () => { LB.innerHTML = list.length ? list.map((e) => {
         const d = new Date(e.date), days = Math.ceil((d - now) / 864e5), past = d < now && dkey(d) !== dkey(now);
         const rel = past ? 'прошло' : dkey(d) === dkey(now) ? 'сегодня 🎉' : `через ${days} ${GD.plural(days, 'день', 'дня', 'дней')}`;
-        return `<div class="cp-ev${past ? ' past' : ''}" style="--c:#ff375f" data-id="${e.id}"><div class="cp-n"><b>${GD.esc(e.title)}</b><span>${d.toLocaleDateString(RU, { day: 'numeric', month: 'long', year: 'numeric' })}${e.date.slice(11) && e.date.slice(11) !== '00:00' ? ', ' + e.date.slice(11, 16) : ''} · ${rel}</span></div><button data-del="${e.id}" title="Удалить">×</button></div>`;
+        return `<div class="cp-ev${past ? ' past' : ''}" style="--c:rgb(var(--ac))" data-id="${e.id}"><div class="cp-n"><b>${GD.esc(e.title)}</b><span>${d.toLocaleDateString(RU, { day: 'numeric', month: 'long', year: 'numeric' })}${e.date.slice(11) && e.date.slice(11) !== '00:00' ? ', ' + e.date.slice(11, 16) : ''} · ${rel}</span></div><button data-del="${e.id}" title="Удалить">×</button></div>`;
       }).join('') : '<div class="cp-empty">Событий пока нет — добавь первое 👇</div>'; });
       root.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => GD.leave(b.closest('.cp-ev'), () => { api.updateWidget(wid, { opts: { events: own().filter((x) => x.id !== b.dataset.del), title: null, date: null } }); setTimeout(draw, 200); }));
       root.querySelector('.cdp-cal').checked = !!o.cal;
@@ -990,7 +990,7 @@ Widgets.music = {
 };
 
 /* ---------- Таймеры: два последних на виджете, до 5 сохранённых ---------- */
-const TM_IC = `<svg width="13" height="13" viewBox="0 0 16 16"><circle cx="8" cy="9" r="6.2" fill="none" stroke="#ff9f0a" stroke-width="1.8"/><path d="M8 5.5V9l2.2 1.4M6 1.5h4" stroke="#ff9f0a" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>`;
+const TM_IC = Icons.line('pomodoro', 15);
 function normTimers(o) {
   let t = (o && o.timers && o.timers.length) ? o.timers.map((x) => ({ ...x })) : [{ id: 't1', name: 'Таймер 1', min: (o && o.focus) || 25 }, { id: 't2', name: 'Таймер 2', min: (o && o.brk) || 5 }];
   return t.slice(0, 5);
@@ -1002,7 +1002,7 @@ function timersPanel(wid, onRun) {
     let timers = normTimers(getW().opts), t;
     const save = () => { clearTimeout(t); t = setTimeout(() => api.updateWidget(wid, { opts: { timers } }), 300); };
     ctl.onClose = () => { clearTimeout(t); api.updateWidget(wid, { opts: { timers } }); };
-    root.innerHTML = `<div class="tmp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic" style="background:#ff9f0a">⏱️</span>Таймеры</div></div>
+    root.innerHTML = `<div class="tmp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('pomodoro', 19)}</span>Таймеры</div></div>
       <p class="cs-hint">На виджете — два последних таймера. Здесь хранятся 5 последних: можно переименовать, поменять время или запустить любой.</p>
       <div class="tmp-list"></div>
       <div class="pop-add tmp-add"><input type="text" class="ptext" placeholder="Название (Уроки, Стирка…)" maxlength="30"><input type="number" class="pmin" min="1" max="600" value="10"><span class="tmp-u">мин</span><button class="padd">＋</button></div></div>`;
@@ -1101,7 +1101,7 @@ Widgets.pomodoro = {
 /* ---------- Таймер и секундомер (бывшие «часы-кольцо»): 60 точек по кругу ---------- */
 function rcPanel(wid, st, apply) {
   GD.panel((root) => {
-    root.innerHTML = `<div class="rcp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic" style="background:#5e5ce6">⏲️</span>Таймер и секундомер</div></div>
+    root.innerHTML = `<div class="rcp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('ringclock', 19)}</span>Таймер и секундомер</div></div>
       <div class="seg2 rcp-mode"><button data-m="sw">Секундомер</button><button data-m="tm">Таймер</button></div>
       <div class="rcp-tm"><div class="pp-l">Сколько минут</div><div class="rcp-chips">${[1, 3, 5, 10, 15, 20, 30, 45, 60].map((v) => `<button data-v="${v}">${v < 60 ? v : '1 ч'}</button>`).join('')}</div>
         <div class="pop-add"><input type="number" class="pmin" min="1" max="600" placeholder="Своё"><span class="tmp-u">мин</span></div></div>
@@ -1153,7 +1153,7 @@ Widgets.ringclock = {
       }
       rc.classList.toggle('run', st.run);
       rc.classList.toggle('tm', st.mode === 'tm');
-      el.querySelector('.rc-mode').innerHTML = st.mode === 'sw' ? '⏱' : '⏲';
+      el.querySelector('.rc-mode').innerHTML = st.mode === 'sw' ? Icons.line('pomodoro', 14) : Icons.line('ringclock', 14);
     };
     // пока секундомер идёт — обновляем 10 раз в секунду, в покое — раз в секунду
     const loop = () => { clearTimeout(fast); if (!el.isConnected) return; tick(); if (st.run && st.mode === 'sw') fast = setTimeout(loop, 100); };

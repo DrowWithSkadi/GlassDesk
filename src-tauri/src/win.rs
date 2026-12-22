@@ -176,6 +176,153 @@ pub fn make_lnk(lnk: &Path, target: &Path, desc: &str) -> bool {
     }
 }
 
+/// Чёткая иконка 256×256 так, как её показывает сам Проводник (работает и для программ из Microsoft Store).
+/// Мелкие старые иконки приходят маленькими в большом кадре — обрезаем пустые поля.
+pub fn shell_icon_png(target: &str, out: &Path) -> bool {
+    use windows::Win32::Foundation::SIZE;
+    unsafe {
+        let Ok(f) = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(&HSTRING::from(target), None) else { return false };
+        let Ok(hb) = f.GetImage(SIZE { cx: 256, cy: 256 }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK) else { return false };
+        let mut bm = BITMAP::default();
+        GetObjectW(HGDIOBJ(hb.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut c_void));
+        let (w, h) = (bm.bmWidth, bm.bmHeight.abs());
+        if w <= 0 || h <= 0 || w > 1024 || h > 1024 { let _ = DeleteObject(HGDIOBJ(hb.0)); return false; }
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let dc = CreateCompatibleDC(None);
+        GetDIBits(dc, hb, 0, h as u32, Some(px.as_mut_ptr() as *mut c_void), &mut bi, DIB_RGB_COLORS);
+        let _ = DeleteDC(dc);
+        let _ = DeleteObject(HGDIOBJ(hb.0));
+        let (w, h) = (w as usize, h as usize);
+        // цвета приходят умноженными на прозрачность — возвращаем обычные и ищем границы рисунка
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
+        for y in 0..h { for x in 0..w {
+            let p = &mut px[(y * w + x) * 4..(y * w + x) * 4 + 4];
+            p.swap(0, 2);
+            let a = p[3] as u32;
+            if a > 0 && a < 255 { for k in 0..3 { p[k] = ((p[k] as u32 * 255 + a / 2) / a).min(255) as u8; } }
+            if a > 8 { x0 = x0.min(x); y0 = y0.min(y); x1 = x1.max(x); y1 = y1.max(y); }
+        } }
+        if x1 < x0 || y1 < y0 { return false; }
+        let side = (x1 - x0 + 1).max(y1 - y0 + 1);
+        let (cx, cy, cw, ch) = if side * 2 < w.max(h) {
+            let s = (side + 2).min(w).min(h);
+            let ox = ((x0 + x1 + 1) / 2).saturating_sub(s / 2).min(w - s); let oy = ((y0 + y1 + 1) / 2).saturating_sub(s / 2).min(h - s);
+            (ox, oy, s, s)
+        } else { (0, 0, w, h) };
+        let mut img = Vec::with_capacity(cw * ch * 4);
+        for y in cy..cy + ch { img.extend_from_slice(&px[(y * w + cx) * 4..(y * w + cx + cw) * 4]); }
+        let Ok(file) = std::fs::File::create(out) else { return false };
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), cw as u32, ch as u32);
+        enc.set_color(png::ColorType::Rgba); enc.set_depth(png::BitDepth::Eight);
+        let Ok(mut wr) = enc.write_header() else { return false };
+        wr.write_image_data(&img).is_ok()
+    }
+}
+
+/* ---------------- Что под панелью ---------------- */
+/// Не показывать наше окно в снимках экрана: тогда снимок места под панелью — это то, что за ней, а не она сама
+pub fn exclude_from_capture(h: HWND, on: bool) -> bool {
+    unsafe { SetWindowDisplayAffinity(h, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_ok() }
+}
+/// Кусочек экрана в RGBA
+pub fn grab(x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
+    if w <= 0 || h <= 0 || w > 8000 || h > 2000 { return None; }
+    unsafe {
+        let screen = GetDC(None);
+        if screen.0.is_null() { return None; }
+        let mem = CreateCompatibleDC(Some(screen));
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let mut out = None;
+        if let Ok(bmp) = CreateDIBSection(Some(mem), &bi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let old = SelectObject(mem, HGDIOBJ(bmp.0));
+            if BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY).is_ok() && !bits.is_null() {
+                let _ = GdiFlush();
+                let mut v = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
+                for p in v.chunks_exact_mut(4) { p.swap(0, 2); p[3] = 255; }
+                out = Some(v);
+            }
+            SelectObject(mem, old);
+            let _ = DeleteObject(HGDIOBJ(bmp.0));
+        }
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        out
+    }
+}
+
+pub struct Win { pub h: isize, pub pid: u32, pub class: String, pub rect: (i32, i32, i32, i32), pub iconic: bool, pub title: String }
+/// Окна программ сверху вниз (без служебных, невидимых и наших)
+pub fn windows_list(titles: bool) -> Vec<Win> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    struct Ctx { out: Vec<Win>, titles: bool, me: u32 }
+    unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> BOOL {
+        let c = &mut *(lp.0 as *mut Ctx);
+        if !IsWindowVisible(h).as_bool() { return true.into(); }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == c.me { // из своих окон считаем только настройки
+            let mut t = [0u16; 64];
+            let n = GetWindowTextW(h, &mut t).max(0) as usize;
+            if c.titles || String::from_utf16_lossy(&t[..n]) != "GlassDesk — Настройки" { return true.into(); }
+        }
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TRANSPARENT.0 != 0 { return true.into(); } // прозрачные для мыши накладки
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
+        if cloaked != 0 { return true.into(); }
+        let mut buf = [0u16; 128];
+        let n = GetClassNameW(h, &mut buf).max(0) as usize;
+        let class = String::from_utf16_lossy(&buf[..n]);
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "tooltips_class32") { return true.into(); }
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_err() { return true.into(); }
+        let iconic = IsIconic(h).as_bool();
+        if !iconic && (r.right - r.left < 80 || r.bottom - r.top < 60) { return true.into(); }
+        let mut title = String::new();
+        if c.titles {
+            // программа = окно с заголовком и без хозяина
+            if GetWindowTextLengthW(h) == 0 || ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0 || !GetWindow(h, GW_OWNER).map(|o| o.0.is_null()).unwrap_or(true) { return true.into(); }
+            let mut t = [0u16; 256];
+            let n = GetWindowTextW(h, &mut t).max(0) as usize;
+            title = String::from_utf16_lossy(&t[..n]);
+        }
+        c.out.push(Win { h: h.0 as isize, pid, class, rect: (r.left, r.top, r.right, r.bottom), iconic, title });
+        true.into()
+    }
+    let mut c = Ctx { out: vec![], titles, me: std::process::id() };
+    unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut c as *mut Ctx as isize)); }
+    c.out
+}
+pub fn exe_of(pid: u32) -> String {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
+    unsafe {
+        let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let mut buf = [0u16; 520];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(ph);
+        if ok { String::from_utf16_lossy(&buf[..n as usize]).to_lowercase() } else { String::new() }
+    }
+}
+pub fn fg_hwnd() -> isize { unsafe { GetForegroundWindow().0 as isize } }
+/// Как на панели задач: окно свёрнуто или позади — показать, уже впереди — свернуть
+pub fn toggle_window(raw: isize, front: bool) {
+    let h = hwnd_from(raw);
+    unsafe {
+        if !IsWindow(Some(h)).as_bool() { return; }
+        if front && !IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_MINIMIZE); return; }
+        if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
+        let _ = SetForegroundWindow(h);
+    }
+}
+
 /// Достаём иконку программы (256×256, если есть) и сохраняем PNG
 pub fn extract_icon_png(src: &str, index: i32, out: &Path) -> bool {
     let src = expand_env(src);
