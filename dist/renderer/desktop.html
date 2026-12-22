@@ -109,7 +109,9 @@
       card.addEventListener('contextmenu', (e) => { if (e.target.closest('input, textarea')) return; e.preventDefault(); if (!GD.editMode) widgetMenu(w.id, e.clientX, e.clientY); });
       inst.set(w.id, { w, card, ctx, api: api2 });
       // при запуске виджеты появляются волной слева направо и сверху вниз, новые — сразу
-      if (booting) card.style.setProperty('--in', Math.round(120 + card.offsetLeft * 0.16 + card.offsetTop * 0.28) + 'ms');
+      const wait = booting ? Math.round(120 + card.offsetLeft * 0.16 + card.offsetTop * 0.28) : 0;
+      if (booting) card.style.setProperty('--in', wait + 'ms');
+      card._snow = performance.now() + (GD.cfg.effects.appear ? wait + 480 : 0); // снег ложится, когда виджет уже на месте
       requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('in')));
       setTimeout(() => card.classList.add('rest'), 1600);
     }
@@ -323,7 +325,7 @@
       const out = [];
       for (const i of inst.values()) {
         const c = i.card;
-        if (c.classList.contains('bare') || !c.classList.contains('in')) continue;
+        if (c.classList.contains('bare') || !c.classList.contains('in') || performance.now() < c._snow) continue;
         // место из раскладки, без анимаций и наведения: снег не дёргается и не меняет форму
         out.push({ id: i.w.id, x: c.offsetLeft, y: c.offsetTop, w: c.offsetWidth, rad: Math.min(GD.cfg.glass.radius || 18, c.offsetWidth / 2, c.offsetHeight / 2) });
       }

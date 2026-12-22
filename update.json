@@ -1,8 +1,8 @@
 {
-  "version": "2.5.0",
+  "version": "2.5.1",
   "notes": "Новый дизайн настроек, снег по скруглению, панель показывает настоящее окно под собой, чёткие значки, точки открытых программ, меню виджета по правому клику.",
   "exe": "GlassDesk.exe",
-  "sha256": "2d52d2198f0507ff362203aea544725530678f6590d24df40927e203571b37a2",
+  "sha256": "2c370d37f0a7d7f2fc9fc995ce598c21cb257fdd02b8dbafb8eb646719ade7aa",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"
