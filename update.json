@@ -1,8 +1,8 @@
 {
-  "version": "2.5.2",
-  "notes": "Новая иконка: гора и луна. Исправлены значки в свёрнутом меню настроек.",
+  "version": "2.5.3",
+  "notes": "Панель больше не прячется из-за невидимых накладок вроде NVIDIA. Короче подписи у музыки и таймеров.",
   "exe": "GlassDesk.exe",
-  "sha256": "022002d20f7ec9559308429708f4f76dff49fbd77d55b2a962bff4ef7cc6e053",
+  "sha256": "a2c29fa56569f544a3162cfdd3a4f238ef7918564e409b946a65e5ab02f9a926",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"

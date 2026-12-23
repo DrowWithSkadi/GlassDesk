@@ -279,7 +279,11 @@ pub fn windows_list(titles: bool) -> Vec<Win> {
         let mut buf = [0u16; 128];
         let n = GetClassNameW(h, &mut buf).max(0) as usize;
         let class = String::from_utf16_lossy(&buf[..n]);
-        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "tooltips_class32") { return true.into(); }
+        if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow" | "tooltips_class32" | "CEF-OSC-WIDGET") { return true.into(); }
+        // невидимые накладки поверх всего экрана (NVIDIA, запись экрана, подсказки) — это не окна программ
+        if ex & WS_EX_TOPMOST.0 != 0 && ex & (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) != 0 { return true.into(); }
+        if ex & WS_EX_LAYERED.0 != 0 && ex & WS_EX_NOACTIVATE.0 != 0 { return true.into(); }
+        { let mut t = [0u16; 64]; let n = GetWindowTextW(h, &mut t).max(0) as usize; if String::from_utf16_lossy(&t[..n]).starts_with("NVIDIA GeForce Overlay") { return true.into(); } }
         let mut r = RECT::default();
         if GetWindowRect(h, &mut r).is_err() { return true.into(); }
         let iconic = IsIconic(h).as_bool();

@@ -871,12 +871,12 @@ Widgets.music = {
     if (vinyl) {
       el.innerHTML = `<div class="mu ${w.size} vinyl">
       <div class="vy"><div class="vy-rec"><div class="vy-lab"><div class="mu-ph">${ICO.note}</div></div></div><svg class="vy-arm" viewBox="0 0 60 120"><circle cx="46" cy="12" r="8" class="vy-base"/><circle cx="46" cy="12" r="3.2" class="vy-pin"/><path d="M46 12 L40 78 Q38 92 26 102" class="vy-rod"/><rect x="18" y="98" width="13" height="18" rx="3" transform="rotate(38 24 107)" class="vy-head"/></svg></div>
-      <div class="mu-info"><div class="mu-app"></div><div class="mu-title">Ничего не играет</div><div class="mu-artist">Включи музыку в Spotify или браузере</div>${bar}${ctl}</div></div>`;
+      <div class="mu-info"><div class="mu-app"></div><div class="mu-title">Музыка</div><div class="mu-artist">Включи трек в любом плеере</div>${bar}${ctl}</div></div>`;
     } else {
       el.innerHTML = `<div class="mu mu2 ${w.size}">
       <div class="mu-art"><div class="mu-ph">${ICO.note}</div></div>
       <div class="mu2-r">
-        <div class="mu2-top"><div class="mu2-txt"><span class="mu-app"></span><div class="mu-title">Ничего не играет</div><div class="mu-artist">Включи музыку</div></div>
+        <div class="mu2-top"><div class="mu2-txt"><span class="mu-app"></span><div class="mu-title">Музыка</div><div class="mu-artist">Включи музыку</div></div>
           <div class="eq"><i></i><i></i><i></i><i></i><i></i></div></div>
         ${bar}${ctl}
       </div></div>`;
@@ -962,8 +962,8 @@ Widgets.music = {
       if (lastStatus !== null && m.status !== lastStatus) GD.anim(q('.pp'), 'a-pop', 400);
       lastStatus = m.status;
       el.classList.toggle('mu-idle', !has);
-      q('.mu-title').textContent = has ? m.title : 'Ничего не играет';
-      q('.mu-artist').textContent = has ? (m.artist || '') : 'Включи музыку в Spotify, YouTube или другом плеере';
+      q('.mu-title').textContent = has ? m.title : 'Музыка';
+      q('.mu-artist').textContent = has ? (m.artist || '') : 'Включи трек в любом плеере';
       q('.mu-app').textContent = has ? appName(m.app) : '';
       q('.pp').innerHTML = playing() ? ICO.pause : ICO.play;
       root.classList.toggle('playing', playing());
@@ -1048,7 +1048,7 @@ Widgets.pomodoro = {
     const tabs = () => {
       const two = timers.slice(0, 2);
       if (!two.find((x) => x.id === s.tid)) two[1] = cur();
-      q('.po-tabs').innerHTML = two.filter(Boolean).map((x) => `<span data-id="${x.id}" title="${GD.esc(x.name)} · ${minLabel(x.min)}"><b>${GD.esc(x.name)}</b> ${x.min}</span>`).join('');
+      q('.po-tabs').innerHTML = two.filter(Boolean).map((x) => `<span data-id="${x.id}" title="${GD.esc(x.name)} · ${minLabel(x.min)}"><b>${GD.esc(/^Таймер \d$/.test(x.name) ? '№' + x.name.slice(-1) : x.name)}</b> ${x.min}</span>`).join('');
       el.querySelectorAll('.po-tabs span').forEach((x) => x.onclick = (e) => { e.stopPropagation(); select(x.dataset.id); });
     };
     const select = (id, start) => {
