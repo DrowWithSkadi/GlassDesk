@@ -87,21 +87,28 @@ const FX = (() => {
     x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,255,255,0.95)'; x.beginPath(); curve(up, true); x.stroke();
     x.restore();
   }
-  function drawPiles() {
+  /* Перерисовать сугроб — дорого, поэтому за кадр меняем не больше одного (плюс тот, на котором сейчас работает Снежок) */
+  function drawPiles(dt) {
+    const now = performance.now(), mine = SM.s && SM.s.pid;
+    let next = null;
+    for (const [id, p] of st.piles) if (p.seen && p.dirty && p.cv && id !== mine && now - (p.at || 0) > 400 && (!next || (p.at || 0) < (next.at || 0))) next = p;
     for (const [id, p] of st.piles) {
       if (!p.seen) { st.piles.delete(id); continue; }
-      p.seen = false; p.age++;
+      p.seen = false; p.age += dt;
       const h = p.h, n = p.nb;
-      if (p.age % 6 === 0) { for (let k = 0; k < n; k++) h[k] = h[k] * 0.96 + ((h[k - 1] ?? h[k]) + (h[k + 1] ?? h[k])) * 0.02; p.dirty = true; }
-      if (p.dirty || !p.cv) { p.dirty = false; renderPile(p); }
-      p.a = Math.min(1, p.a + 0.05);
+      if (p.age - (p.sm ?? (p.sm = p.age - p.seed * 0.5)) >= 6) { p.sm = p.age; for (let k = 0; k < n; k++) h[k] = h[k] * 0.96 + ((h[k - 1] ?? h[k]) + (h[k + 1] ?? h[k])) * 0.02; p.dirty = true; }
+      if (!p.cv || p === next || (p.dirty && id === mine && now - (p.at || 0) > 60)) { p.dirty = false; p.at = now; renderPile(p); }
+      p.a = Math.min(1, p.a + 0.05 * dt);
       if (p.empty) continue;
       ctx.globalAlpha = p.a;
       ctx.drawImage(p.cv, p.r.x - PX, p.r.y - PY, p.cv.width / dpr, p.cv.height / dpr);
       ctx.globalAlpha = 1;
     }
   }
+  // снежинка нарисована один раз, дальше только копируется
+  let dot = null;
   function drawSnow(dt) {
+    if (!dot) { dot = document.createElement('canvas'); dot.width = dot.height = 12; const x = dot.getContext('2d'); x.fillStyle = '#fff'; x.arc(6, 6, 5.8, 0, 6.283); x.fill(); }
     const target = Math.round(amt('snow', 45) * W * H / 9000);
     while (st.snow.length < target) st.snow.push(flake(st.snow.length > 0));
     if (st.snow.length > target) st.snow.length = target;
@@ -124,10 +131,10 @@ const FX = (() => {
       }
       if (f.y > H + 5) Object.assign(f, flake(true));
       ctx.globalAlpha = f.o;
-      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+      ctx.drawImage(dot, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
     }
     ctx.globalAlpha = 1;
-    if (settle) drawPiles();
+    if (settle) drawPiles(dt);
     if (settle && cfg.snowman !== false) drawSnowman(dt, performance.now());
     else if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); }
   }
@@ -1019,14 +1026,21 @@ const FX = (() => {
 
   function anyOn() { return ['snow', 'rain', 'fog', 'stars', 'shooting', 'aurora', 'rays', 'dust'].some(on); }
 
+  let gap = 14, avg = 16, late = 0, backOn = null, paused = false;
   function frame(now) {
     if (!running) return;
     requestAnimationFrame(frame);
-    if (now - last < 33) return;
-    const dt = Math.min(3, (now - last) / 33.3);
+    if (now - last < gap) return;
+    const ms = now - last, dt = Math.min(3, ms / 33.3);
     last = now;
+    // ноутбук не успевает 60 кадров — переходим на ровные 30, это плавнее, чем рывки
+    if (gap < 30 && ms < 400) { avg += (ms - avg) * 0.02; if (avg > 25 && ++late > 90) gap = 31; else if (avg <= 25) late = 0; }
     const t = now - t0;
-    ctxB.clearRect(0, 0, W, H); ctxF.clearRect(0, 0, W, H);
+    // пустой задний слой вообще выключен — видеокарте не нужно его складывать
+    const back = on('aurora') || on('stars') || on('shooting') || on('rays') || on('fog') || on('dust');
+    if (back !== backOn) { backOn = back; cvB.style.display = back ? '' : 'none'; }
+    if (back) ctxB.clearRect(0, 0, W, H);
+    ctxF.clearRect(0, 0, W, H);
     ctx = ctxB; // задний слой — за виджетами
     if (on('aurora')) drawAurora(t);
     if (on('stars')) drawStars(t);
@@ -1049,9 +1063,11 @@ const FX = (() => {
       if (!on('snow')) { st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
       if (!on('rain')) st.rain = [];
       if (!on('dust')) st.dust = [];
-      if (anyOn() && !running) { running = true; last = 0; requestAnimationFrame(frame); }
+      if (anyOn() && !running && !paused) { running = true; last = 0; requestAnimationFrame(frame); }
       else if (!anyOn() && running) { running = false; ctxB && ctxB.clearRect(0, 0, W, H); ctxF && ctxF.clearRect(0, 0, W, H); }
     },
+    // стол закрыт окном — замираем и не тратим ничего; откроется — продолжаем с того же места
+    pause(v) { if (v === paused) return; paused = v; if (v) running = false; else if (anyOn() && !running) { running = true; last = performance.now() - 16; requestAnimationFrame(frame); } },
     resetPile(id) { st.piles.delete(id); },
     // прямоугольник вокруг Снежка — чтобы по нему можно было кликнуть
     manRect() { return SM.s && SM.rect ? SM.rect : null; },

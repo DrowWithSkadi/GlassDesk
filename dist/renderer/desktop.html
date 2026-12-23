@@ -54,6 +54,7 @@
 
     api.on('media', (m) => { GD.lastMedia = m; GD.emit('media', m); });
     api.on('audio', (b) => { GD.lastAudio = { at: performance.now(), b }; });
+    api.on('desk:covered', (v) => { document.documentElement.classList.toggle('covered', v); if (typeof FX !== 'undefined') FX.pause(v); });
     api.on('cursor', (c) => { if (Array.isArray(c) && typeof FX !== 'undefined') FX.cursor(c[0], c[1]); });
 
     function makeCtx() {

@@ -6,10 +6,11 @@
 <link rel="stylesheet" href="common.css">
 <style>
   :root { --bh: 32px; }
-  #bar { position: absolute; inset: 0 0 auto 0; height: var(--bh); display: flex; align-items: center; padding: 0 8px; font-size: 13px; font-weight: 550; color: #fff; }
+  #bar { transform: translateY(-105%); transition: transform .24s var(--ease); will-change: transform; position: absolute; inset: 0 0 auto 0; height: var(--bh); display: flex; align-items: center; padding: 0 8px; font-size: 13px; font-weight: 550; color: #fff; }
   #bg { position: absolute; inset: 0; overflow: hidden; z-index: -1; }
   #bg i { position: absolute; inset: -40px -40px; background-color: #1c222c; background-image: var(--wall); background-repeat: no-repeat; filter: blur(16px) saturate(1.25); }
   #bg::after { content: ''; position: absolute; inset: 0; background: rgba(14, 18, 26, .5); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .1); }
+  .vis #bar { transform: none; }
   #app { padding: 0 8px; font-weight: 650; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sp { flex: 1; }
   .b { height: 24px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: default; white-space: nowrap; }
@@ -106,15 +107,15 @@
     }
     let hs = '';
     function hits() {
-      if (!open || !api.setHitRects) return;
-      const r = $('p').getBoundingClientRect(), a = [{ x: 0, y: 0, w: innerWidth, h: 32 }, { x: Math.floor(r.x), y: Math.floor(r.y) - 8, w: Math.ceil(r.width), h: Math.ceil(r.height) + 8 }], k = JSON.stringify(a);
+      if (!api.setHitRects) return;
+      const r = $('p').getBoundingClientRect(), a = [{ x: 0, y: 0, w: innerWidth, h: 32 }]; if (open) a.push({ x: Math.floor(r.x), y: Math.floor(r.y) - 8, w: Math.ceil(r.width), h: Math.ceil(r.height) + 8 }); const k = JSON.stringify(a);
       if (k !== hs) { hs = k; api.setHitRects(a); }
     }
     async function toggle(v) {
       if (v === open) return;
       open = v;
       if (v) { hs = ''; body.classList.add('open'); draw(); await api.barOpen(true); setTimeout(hits, 60); setTimeout(hits, 300); }
-      else { body.classList.remove('open'); requestAnimationFrame(() => api.barOpen(false)); }
+      else { body.classList.remove('open'); api.barOpen(false); hits(); }
       for (const i of ['wifi', 'bt', 'bri', 'vol', 'bat']) $(i).classList.toggle('on', v);
     }
     // send: шлём значение не чаще 20 раз в секунду, последнее — обязательно
@@ -146,6 +147,8 @@
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => { if (e.key === 'Escape') toggle(false); });
     api.on('bar:close', () => toggle(false));
+    api.on('bar:vis', (v) => { if (!v) toggle(false); body.classList.toggle('vis', v); });
+    hits();
     api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; draw(); });
     GD.on('config', draw);
     const D = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];

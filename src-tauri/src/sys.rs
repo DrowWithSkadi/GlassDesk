@@ -112,11 +112,29 @@ pub fn network() -> Value {
     })().unwrap_or(Value::Null)
 }
 
-pub fn lang() -> String {
-    let id = unsafe { let h = GetForegroundWindow(); GetKeyboardLayout(GetWindowThreadProcessId(h, None)).0 as usize & 0x3ff };
-    match id { 0x19 => "РУС", 0x09 => "ENG", 0x25 => "EST", 0x22 => "УКР", 0x07 => "DEU", 0x0b => "FIN", 0x26 => "LAV", 0x27 => "LIT", _ => "" }.into()
+fn layout(h: isize) -> usize { unsafe { GetKeyboardLayout(GetWindowThreadProcessId(crate::win::hwnd_from(h), None)).0 as usize } }
+pub fn lang(h: isize) -> String {
+    match layout(h) & 0x3ff { 0x19 => "РУС", 0x09 => "ENG", 0x25 => "EST", 0x22 => "УКР", 0x07 => "DEU", 0x0b => "FIN", 0x26 => "LAV", 0x27 => "LIT", 0x15 => "POL", 0 => "", _ => "ЯЗ" }.into()
 }
-pub fn next_lang(target: isize) { unsafe { let _ = PostMessageW(Some(crate::win::hwnd_from(target)), WM_INPUTLANGCHANGEREQUEST, windows::Win32::Foundation::WPARAM(2), windows::Win32::Foundation::LPARAM(0)); } }
+/// Следующий язык: возвращаем фокус программе и нажимаем Win+Пробел; если не помогло — просим саму программу
+pub fn next_lang(target: isize) {
+    let old = layout(target);
+    let sleep = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+    if target != 0 { crate::win::activate(target); sleep(60); }
+    win_key(Some(0x20));
+    sleep(260);
+    if target == 0 || layout(target) != old { return; }
+    unsafe {
+        let n = GetKeyboardLayoutList(None).max(0) as usize;
+        let mut l = vec![HKL::default(); n];
+        GetKeyboardLayoutList(Some(&mut l));
+        if n < 2 { return; }
+        let k = l.iter().position(|x| x.0 as usize == old).map(|i| (i + 1) % n).unwrap_or(0);
+        let _ = PostMessageW(Some(crate::win::hwnd_from(target)), WM_INPUTLANGCHANGEREQUEST, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(l[k].0 as isize));
+    }
+    sleep(120);
+}
+pub fn mouse_down() -> bool { unsafe { GetAsyncKeyState(0x01) < 0 } }
 
 /// Сочетание с клавишей Win: пуск, уведомления
 pub fn win_key(k: Option<u16>) {

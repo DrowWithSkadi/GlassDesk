@@ -55,7 +55,8 @@ struct St {
     opened: Mutex<Vec<Value>>,
     sys_tx: Mutex<Option<Sender<String>>>,
     last_sys: Mutex<Value>,
-    area_on: AtomicBool,
+    bar_vis: AtomicBool,
+    covered: AtomicBool,
     peek: Mutex<Option<Instant>>,
     bar_open: AtomicBool,
 }
@@ -279,7 +280,7 @@ fn sync_dock(app: &AppHandle) {
     }
     let Ok(win) = WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("renderer/dock.html".into()))
         .title("GlassDesk Dock").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
-        .resizable(false).focused(false).visible(false).always_on_top(true).build() else { return };
+        .resizable(false).focused(false).visible(false).always_on_top(true).disable_drag_drop_handler().build() else { return };
     let _ = win.set_position(PhysicalPosition::new(x, y));
     let _ = win.set_size(PhysicalSize::new(w, h));
     let _ = win.set_ignore_cursor_events(true);
@@ -289,11 +290,6 @@ fn sync_dock(app: &AppHandle) {
     let w2 = win.clone();
     win.on_window_event(move |e| match e {
         WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => emit_pos(&a, &w2),
-        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-            let p: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
-            let a2 = a.clone();
-            std::thread::spawn(move || add_dock_paths(&a2, p));
-        }
         WindowEvent::Focused(false) => { if st(&a).library.load(SeqCst) { let _ = a.emit_to("dock", "library", false); } }
         _ => {}
     });
@@ -305,47 +301,48 @@ fn bar_on(s: &St) -> bool { s.cfg.lock().unwrap()["bar"]["enabled"].as_bool().un
 fn sync_bar(app: &AppHandle) {
     let s = st(app);
     let existing = app.get_webview_window("bar");
-    if !bar_on(&s) { if let Some(w) = existing { let _ = w.destroy(); } s.bar_open.store(false, SeqCst); return; }
+    if !bar_on(&s) { if let Some(w) = existing { let _ = w.destroy(); } s.bar_open.store(false, SeqCst); s.bar_vis.store(false, SeqCst); return; }
     let m = mon(app);
-    let h = ((if s.bar_open.load(SeqCst) { 520.0 } else { BAR_H }) * m.scale).round() as u32;
-    let place = |w: &WebviewWindow| { let _ = w.set_position(PhysicalPosition::new(m.x, m.y)); let _ = w.set_size(PhysicalSize::new(m.w as u32, h)); };
-    if let Some(w) = existing { place(&w); emit_pos(app, &w); return; }
+    let h = (520.0 * m.scale).round() as u32;
+    let place = |w: &WebviewWindow| { let _ = w.set_position(PhysicalPosition::new(m.x, m.y)); let _ = w.set_size(PhysicalSize::new(m.w as u32, h)); emit_pos(app, w); };
+    if let Some(w) = existing { place(&w); return; }
+    // окно всё время спрятано и ничего не тратит; показывает его поток курсора, когда мышь у верхнего края
     let Ok(w) = WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("renderer/bar.html".into()))
         .title("GlassDesk Bar").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
-        .resizable(false).focused(false).visible(false).always_on_top(true).disable_drag_drop_handler().build() else { return };
+        .resizable(false).focused(false).focusable(false).visible(false).always_on_top(true).disable_drag_drop_handler().build() else { return };
+    let _ = w.set_ignore_cursor_events(true);
     place(&w);
-    if s.fg.lock().unwrap().as_str() != "full" { let _ = w.show(); }
-    emit_pos(app, &w);
-    let a = app.clone();
-    w.on_window_event(move |e| if let WindowEvent::Focused(false) = e { let _ = a.emit_to("bar", "bar:close", ()); });
 }
-/// Где могут стоять развёрнутые окна: сверху — под полоской, снизу — до панели задач или до самого края, если она спрятана
-fn sync_area(app: &AppHandle) {
+/// Прячем панель задач: переводим её в «прятаться самой» (Windows отдаёт место окнам) и убираем совсем.
+/// Файл-пометка помнит, что это включили мы, — чтобы потом вернуть как было
+fn taskbar_mark(s: &St) -> PathBuf { s.data.join("taskbar-autohide") }
+fn hide_taskbar(app: &AppHandle) {
     let s = st(app);
-    let hidden = s.taskbar_hidden.load(SeqCst);
-    let bar = bar_on(&s);
-    let peek = { let mut p = s.peek.lock().unwrap(); if p.map(|t| t.elapsed() > Duration::from_secs(12)).unwrap_or(false) { *p = None; } p.is_some() };
-    if hidden && !peek && win::taskbar_visible() { win::taskbar(false); }
-    let managed = hidden || bar;
-    // area_on: мы уже меняли область (или только запустились после сбоя) — один раз вернём всё как было
-    if !managed && !s.area_on.load(SeqCst) { return; }
-    let m = mon(app);
-    let top = m.y + if bar { (BAR_H * m.scale).round() as i32 } else { 0 };
-    let bottom = if hidden { m.y + m.h } else { win::taskbar_top(m.y + m.h) };
-    win::set_work_area((m.x, top, m.x + m.w, bottom));
-    s.area_on.store(managed, SeqCst);
+    if !win::taskbar_autohide() { let _ = std::fs::write(taskbar_mark(&s), "1"); win::set_taskbar_autohide(true); std::thread::sleep(Duration::from_millis(350)); }
+    if s.taskbar_hidden.load(SeqCst) { win::taskbar(false); }
 }
-fn restore_area(app: &AppHandle) {
-    let m = mon(app);
+fn restore_taskbar(app: &AppHandle) {
+    let s = st(app);
     win::taskbar(true);
-    win::set_work_area((m.x, m.y, m.x + m.w, win::taskbar_top(m.y + m.h)));
+    if taskbar_mark(&s).exists() { win::set_taskbar_autohide(false); let _ = std::fs::remove_file(taskbar_mark(&s)); }
+}
+/// Проводник иногда возвращает панель задач сам — убираем снова, но не пока открыт «Пуск»
+fn keep_taskbar(app: &AppHandle, shell: bool) {
+    let s = st(app);
+    if !s.taskbar_hidden.load(SeqCst) || shell { return; }
+    { let mut p = s.peek.lock().unwrap(); if p.map(|t| t.elapsed() > Duration::from_secs(12)).unwrap_or(false) { *p = None; } if p.is_some() { return; } }
+    if win::taskbar_visible() { win::taskbar(false); }
+}
+/// Разовая поправка места под окна (после версии 2.6.0 сверху могла остаться пустая полоса). Только один раз при запуске:
+/// каждое такое изменение Windows рассылает всем программам
+fn fix_area(app: &AppHandle) {
+    let m = mon(app);
+    let bottom = if st(app).taskbar_hidden.load(SeqCst) { m.y + m.h } else { win::taskbar_top(m.y + m.h) };
+    let (x, y, w, h) = win::work_area();
+    if y > m.y || (y + h - bottom).abs() > 2 || x > m.x || w < m.w { win::set_work_area((m.x, m.y, m.x + m.w, bottom)); }
 }
 #[tauri::command]
-async fn bar_open(app: AppHandle, v: bool) {
-    st(&app).bar_open.store(v, SeqCst);
-    sync_bar(&app);
-    if v { if let Some(w) = app.get_webview_window("bar") { let _ = w.set_focus(); } }
-}
+fn bar_open(app: AppHandle, v: bool) { st(&app).bar_open.store(v, SeqCst); }
 #[tauri::command]
 fn sys_state(app: AppHandle) -> Value { st(&app).last_sys.lock().unwrap().clone() }
 #[tauri::command]
@@ -354,7 +351,11 @@ fn sys_do(app: AppHandle, action: String) {
     match action.as_str() {
         "start" => sys::win_key(None),
         "notify" => sys::win_key(Some(0x4E)),
-        "lang" => sys::next_lang(*s.last_fg.lock().unwrap()),
+        "lang" => { std::thread::spawn(move || {
+            let h = *s.last_fg.lock().unwrap();
+            sys::next_lang(h);
+            if let Some(tx) = s.sys_tx.lock().unwrap().as_ref() { let _ = tx.send("lang".into()); }
+        }); }
         "lib" => open_library(&app),
         "wifi" => { win::shell_open("ms-settings:network-wifi"); }
         "bt" => { win::shell_open("ms-settings:bluetooth"); }
@@ -690,7 +691,7 @@ fn quit(app: &AppHandle) {
     s.quitting.store(true, SeqCst);
     s.audio_quit.store(true, SeqCst);
     save(&s);
-    if s.area_on.load(SeqCst) { s.area_on.store(false, SeqCst); restore_area(app); }
+    if s.taskbar_hidden.swap(false, SeqCst) { restore_taskbar(app); }
     app.exit(0);
 }
 
@@ -702,13 +703,10 @@ fn apply_all(app: &AppHandle) {
     let (hide_tb, autostart) = { let c = s.cfg.lock().unwrap(); (c["system"]["hideTaskbar"].as_bool().unwrap_or(false), c["system"]["autostart"].as_bool().unwrap_or(true)) };
     if hide_tb != s.taskbar_hidden.load(SeqCst) {
         s.taskbar_hidden.store(hide_tb, SeqCst);
-        win::taskbar(!hide_tb);
-        sync_area(app);
         let a = app.clone();
-        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); sync_dock(&a); });
+        std::thread::spawn(move || { win::com_init(); if hide_tb { hide_taskbar(&a); } else { restore_taskbar(&a); } std::thread::sleep(Duration::from_millis(300)); sync_dock(&a); });
     }
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(autostart, &exe); }
-    sync_area(app);
 }
 
 /* ================= Команды для JS ================= */
@@ -956,7 +954,7 @@ fn uninstall(app: AppHandle) {
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(false, &exe); }
     let _ = std::fs::remove_file(start_menu_lnk());
     let _ = std::fs::remove_file(desktop_lnk());
-    if s.area_on.swap(false, SeqCst) { restore_area(&app); }
+    if s.taskbar_hidden.swap(false, SeqCst) { restore_taskbar(&app); }
     let mut dirs = vec![s.data.clone()];
     if std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false) { dirs.push(install_dir()); }
     let cmd = format!("ping 127.0.0.1 -n 4 >nul & {}", dirs.iter().map(|d| format!("rmdir /s /q \"{}\"", d.display())).collect::<Vec<_>>().join(" & "));
@@ -1075,13 +1073,14 @@ fn start_threads(app: &AppHandle) {
     // 1) Где мышь: включаем «ловлю» кликов только над виджетами и доком
     let a = app.clone();
     let mut last_cur = (i32::MIN, i32::MIN);
+    let (mut near, mut away, mut was_down) = (0u32, 0u32, false);
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(35));
         let s = st(&a);
         if s.quitting.load(SeqCst) { break; }
         let (cx, cy) = win::cursor();
         // где курсор — для Снежка (бегает за мышкой, хватается за неё), даже когда окно пропускает клики
-        if (cx, cy) != last_cur && !s.hidden.load(SeqCst) {
+        if (cx, cy) != last_cur && !s.hidden.load(SeqCst) && !s.covered.load(SeqCst) {
             last_cur = (cx, cy);
             if let Some((wx, wy, sc)) = s.geo.lock().unwrap().get("desktop").cloned() {
                 let _ = a.emit_to("desktop", "cursor", ((cx - wx) as f64 / sc, (cy - wy) as f64 / sc));
@@ -1095,16 +1094,33 @@ fn start_threads(app: &AppHandle) {
                 let (x0, y0) = (wx as f64 + r.x * sc, wy as f64 + r.y * sc);
                 (cx as f64) >= x0 && (cx as f64) <= x0 + r.w * sc && (cy as f64) >= y0 && (cy as f64) <= y0 + r.h * sc
             });
-            if label == "bar" && !s.bar_open.load(SeqCst) { // закрытая полоска ловит мышь целиком
-                if !s.inside.lock().unwrap().insert(label.into(), true).unwrap_or(true) { if let Some(w) = a.get_webview_window(label) { let _ = w.set_ignore_cursor_events(false); } }
-                continue;
-            }
             let prev = s.inside.lock().unwrap().get(label).cloned().unwrap_or(false);
             if inside != prev {
                 s.inside.lock().unwrap().insert(label.into(), inside);
                 if let Some(w) = a.get_webview_window(label) { let _ = w.set_ignore_cursor_events(!inside); }
                 let _ = a.emit_to(label, "hit", inside);
             }
+        }
+        // верхняя полоска: выезжает, когда мышь задержалась у верхнего края, и уезжает, когда ушла
+        let geo = s.geo.lock().unwrap().get("bar").cloned();
+        if let (Some((_, wy, sc)), Some(w)) = (geo, a.get_webview_window("bar")) {
+            let (vis, open) = (s.bar_vis.load(SeqCst), s.bar_open.load(SeqCst));
+            let full = s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst);
+            let down = sys::mouse_down();
+            let y = cy - wy;
+            near = if y <= 1 && y > -50 && !down && !full { near + 1 } else { 0 };
+            if open && down && !was_down && !s.inside.lock().unwrap().get("bar").cloned().unwrap_or(false) { let _ = a.emit_to("bar", "bar:close", ()); }
+            was_down = down;
+            away = if vis && !open && (full || y as f64 > (BAR_H + 6.0) * sc) { away + 1 } else { 0 };
+            if near >= 7 && away == 0 && !vis {
+                s.bar_vis.store(true, SeqCst);
+                if let Some(h) = hwnd_of(&w) { win::show_quiet(h, true); }
+                let _ = a.emit_to("bar", "bar:vis", true);
+                if let Some(tx) = s.sys_tx.lock().unwrap().as_ref() { let _ = tx.send("poll".into()); }
+            }
+            if away == 9 { let _ = a.emit_to("bar", "bar:vis", false); }
+            if away >= 9 && y <= 1 && !full { away = 0; let _ = a.emit_to("bar", "bar:vis", true); }
+            if away >= 18 { away = 0; s.bar_vis.store(false, SeqCst); if let Some(h) = hwnd_of(&w) { win::show_quiet(h, false); } }
         }
     });
 
@@ -1114,6 +1130,7 @@ fn start_threads(app: &AppHandle) {
         win::com_init();
         let mut tick: u32 = 0;
         let mut was_over = false;
+        let mut was_shell = false;
         let mut exes: HashMap<u32, String> = HashMap::new();
         let mut targets: HashMap<String, String> = HashMap::new();
         let mut last_run = Value::Null;
@@ -1131,7 +1148,6 @@ fn start_threads(app: &AppHandle) {
                     if let Some(h) = a.get_webview_window("dock").and_then(|w| hwnd_of(&w)) { win::exclude_from_capture(h, false); }
                 }
             }
-            if tick % 6 == 0 { sync_area(&a); }
             if s.library.load(SeqCst) { continue; }
             let dock = a.get_webview_window("dock");
             let m = mon(&a);
@@ -1144,19 +1160,27 @@ fn start_threads(app: &AppHandle) {
             let (cx, bottom) = (dx + dw as i32 / 2, dy + dh as i32);
             let (pl, pr, pt) = (cx - half, cx + half, bottom - ((size + 32.0) * m.scale) as i32);
             let mut state = "none";
-            if let Some(f) = fg.as_ref().filter(|f| !own && !f.iconic && !matches!(f.class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")) {
+            // «Пуск», поиск, Alt+Tab — это сама Windows, а не игра на весь экран
+            let shell = fg.as_ref().map(|f| matches!(f.class.as_str(), "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging")).unwrap_or(false);
+            if shell != was_shell { was_shell = shell; let _ = a.emit_to("dock", "dock:start", shell); }
+            if tick % 6 == 0 { keep_taskbar(&a, shell); }
+            if let Some(f) = fg.as_ref().filter(|f| !own && !shell && !f.iconic && !matches!(f.class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")) {
                 let (l, t, r, b) = f.rect;
                 // просто развёрнутое окно — не игра на весь экран
-                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h && (bar_on(&s) || !win::zoomed(win::fg_hwnd())) { state = "full"; }
+                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h && !win::zoomed(win::fg_hwnd()) { state = "full"; }
             }
-            let under = |titles: bool| win::windows_list(titles).iter().any(|w| !w.iconic && w.rect.0 < pr && w.rect.2 > pl && w.rect.1 < bottom && w.rect.3 > pt);
-            let over = under(false);
+            let near_dock = |w: &win::Win| !w.iconic && w.rect.0 < pr && w.rect.2 > pl && w.rect.1 < bottom && w.rect.3 > pt;
+            let wins = win::windows_list(false);
+            let over = wins.iter().any(|w| near_dock(w));
+            // стол целиком закрыт окном — снег и Снежок отдыхают и не грузят ноутбук
+            let covered = state == "full" || wins.iter().any(|w| !w.iconic && win::zoomed(w.h));
+            if covered != s.covered.swap(covered, SeqCst) || tick % 56 == 0 { let _ = a.emit_to("desktop", "desk:covered", covered); }
             // прячемся только от настоящих программ — не от невидимых накладок
-            if state != "full" && over && under(true) { state = "overlap"; }
+            if state != "full" && over && win::windows_list(true).iter().any(|w| near_dock(w)) { state = "overlap"; }
             let prev = s.fg.lock().unwrap().clone();
             if prev != state {
                 *s.fg.lock().unwrap() = state.to_string();
-                for w in [dock.clone(), a.get_webview_window("bar")].into_iter().flatten() {
+                for w in dock.iter() {
                     if state == "full" { let _ = w.hide(); }
                     else if prev == "full" { let _ = w.show(); let _ = w.set_always_on_top(true); }
                 }
@@ -1243,7 +1267,9 @@ fn start_threads(app: &AppHandle) {
         let mut br = sys::Bright::new();
         let (mut tick, mut slow) = (0u32, json!({}));
         loop {
-            let mut acts: Vec<String> = rx.recv_timeout(Duration::from_millis(900)).into_iter().collect();
+            let vis = st(&a).bar_vis.load(SeqCst);
+            // полоска спрятана — ничего не опрашиваем, просто ждём
+            let mut acts: Vec<String> = if tick == 0 { vec!["poll".into()] } else { rx.recv_timeout(Duration::from_millis(if vis { 900 } else { 5000 })).into_iter().collect() };
             while let Ok(x) = rx.try_recv() { acts.push(x); }
             let s = st(&a);
             if s.quitting.load(SeqCst) { break; }
@@ -1254,17 +1280,18 @@ fn start_threads(app: &AppHandle) {
             if let Some(v) = last("bt:") { sys::set_radio(true, v > 0.0); }
             if let Some(v) = last("wf:") { sys::set_radio(false, v > 0.0); }
             if acts.iter().any(|x| x == "mute") { sys::toggle_mute(); }
-            if !bar_on(&s) { continue; }
+            if !bar_on(&s) { tick = tick.max(1); continue; }
+            if acts.is_empty() && !s.bar_vis.load(SeqCst) { continue; }
             let sliding = !acts.is_empty() && acts.iter().all(|x| x.starts_with("vol:") || x.starts_with("bri:"));
-            if !sliding && (tick % 4 == 0 || !acts.is_empty()) {
+            if !sliding && (tick % 6 == 0 || !acts.is_empty()) {
                 slow = json!({ "bri": br.get(), "bt": sys::radio_state(true), "wifi": sys::radio_state(false), "net": sys::network(), "bat": sys::battery() });
             }
             if let Some(v) = last("bri:") { slow["bri"] = json!(v as i32); }
             tick += 1;
             let mut v = slow.clone();
             v["vol"] = sys::volume();
-            v["lang"] = json!(sys::lang());
             let h = *s.last_fg.lock().unwrap();
+            v["lang"] = json!(sys::lang(if h != 0 { h } else { win::fg_hwnd() }));
             v["app"] = match win::foreground() {
                 Some(f) if f.pid == std::process::id() => s.last_sys.lock().unwrap()["app"].clone(),
                 Some(f) if !matches!(f.class.as_str(), "Progman" | "WorkerW") && h != 0 => json!(app_title(&a, h)),
@@ -1502,7 +1529,7 @@ fn main() {
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
                 fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
                 back: Mutex::new(Back::default()), run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
-                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), area_on: AtomicBool::new(true), peek: Mutex::new(None), bar_open: AtomicBool::new(false),
+                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false),
             });
             app.manage(state.clone());
             save(&state);
@@ -1517,7 +1544,8 @@ fn main() {
             update_tray(&h);
 
             // если панель задач осталась скрытой после сбоя — вернём
-            if !state.cfg.lock().unwrap()["system"]["hideTaskbar"].as_bool().unwrap_or(false) { win::taskbar(true); }
+            if !state.cfg.lock().unwrap()["system"]["hideTaskbar"].as_bool().unwrap_or(false) { restore_taskbar(&h); }
+            { let h2 = h.clone(); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(2500)); fix_area(&h2); }); }
 
             refresh_wall(&h);
             create_desktop(&h);
@@ -1544,7 +1572,7 @@ fn main() {
         .expect("GlassDesk: не удалось запуститься")
         .run(|app, e| match e {
             RunEvent::ExitRequested { api, code, .. } => { if code.is_none() && !st(app).quitting.load(SeqCst) { api.prevent_exit(); } }
-            RunEvent::Exit => { let s = st(app); if s.area_on.swap(false, SeqCst) { restore_area(app); } }
+            RunEvent::Exit => { let s = st(app); if s.taskbar_hidden.swap(false, SeqCst) { restore_taskbar(app); } }
             _ => {}
         });
 }

@@ -798,3 +798,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid rgba(var(--ac), .
 
 .mu-idle .eq { display: none; }
 .mu-idle .mu-artist { white-space: normal; }
+
+/* стол закрыт окном — анимации ждут */
+.covered *, .covered *::before, .covered *::after { animation-play-state: paused !important; }

@@ -69,6 +69,25 @@ pub fn taskbar_top(mon_bottom: i32) -> i32 {
         match tray() { Some(t) if GetWindowRect(t, &mut r).is_ok() && r.right - r.left > r.bottom - r.top && r.top > mon_bottom / 2 => r.top, _ => mon_bottom }
     }
 }
+/// Панель задач «прячется сама»: тогда Windows сама отдаёт её место развёрнутым окнам, и спорить с ней не надо
+pub fn taskbar_autohide() -> bool { unsafe { let mut d = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, ..Default::default() }; SHAppBarMessage(ABM_GETSTATE, &mut d) & 1 != 0 } }
+pub fn set_taskbar_autohide(v: bool) {
+    unsafe {
+        let mut d = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, ..Default::default() };
+        let cur = SHAppBarMessage(ABM_GETSTATE, &mut d) as isize;
+        if let Some(t) = tray() { d.hWnd = t; }
+        d.lParam = windows::Win32::Foundation::LPARAM(if v { cur | 1 } else { cur & !1 });
+        SHAppBarMessage(ABM_SETSTATE, &mut d);
+    }
+}
+/// Показать или убрать окно, не отбирая фокус у программы, в которой работают
+pub fn show_quiet(h: HWND, v: bool) {
+    unsafe {
+        let _ = ShowWindow(h, if v { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        if v { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+    }
+}
+pub fn activate(raw: isize) { unsafe { let _ = SetForegroundWindow(hwnd_from(raw)); } }
 /// Место, которое занимают развёрнутые окна. Уже развёрнутые сразу подгоняем под новое, чтобы не оставалось полосок
 pub fn set_work_area(new: (i32, i32, i32, i32)) {
     let (ox, oy, ow, oh) = work_area();
