@@ -58,6 +58,58 @@ pub fn work_area() -> (i32, i32, i32, i32) {
     (r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
+fn tray() -> Option<HWND> { unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() } }
+pub fn taskbar_visible() -> bool { tray().map(|t| unsafe { IsWindowVisible(t).as_bool() }).unwrap_or(false) }
+/// Нижняя граница для окон, когда панель задач на месте (если она сама прячется — весь экран)
+pub fn taskbar_top(mon_bottom: i32) -> i32 {
+    unsafe {
+        let mut d = APPBARDATA { cbSize: std::mem::size_of::<APPBARDATA>() as u32, ..Default::default() };
+        if SHAppBarMessage(ABM_GETSTATE, &mut d) & 1 != 0 { return mon_bottom; }
+        let mut r = RECT::default();
+        match tray() { Some(t) if GetWindowRect(t, &mut r).is_ok() && r.right - r.left > r.bottom - r.top && r.top > mon_bottom / 2 => r.top, _ => mon_bottom }
+    }
+}
+/// Место, которое занимают развёрнутые окна. Уже развёрнутые сразу подгоняем под новое, чтобы не оставалось полосок
+pub fn set_work_area(new: (i32, i32, i32, i32)) {
+    let (ox, oy, ow, oh) = work_area();
+    let old = (ox, oy, ox + ow, oy + oh);
+    if old == new { return; }
+    let mut r = RECT { left: new.0, top: new.1, right: new.2, bottom: new.3 };
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut r as *mut _ as *mut c_void), SPIF_SENDCHANGE);
+        for w in windows_list(true) {
+            let h = hwnd_from(w.h);
+            if w.iconic || !IsZoomed(h).as_bool() { continue; }
+            // у развёрнутого окна рамка чуть вылезает за край — сохраняем этот вылет
+            let k = |d: i32| d.clamp(0, 16);
+            let (l, t, rr, b) = (new.0 - k(old.0 - w.rect.0), new.1 - k(old.1 - w.rect.1), new.2 + k(w.rect.2 - old.2), new.3 + k(w.rect.3 - old.3));
+            let _ = SetWindowPos(h, None, l, t, rr - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        }
+    }
+}
+pub fn zoomed(raw: isize) -> bool { unsafe { IsZoomed(hwnd_from(raw)).as_bool() } }
+pub fn close_window(raw: isize) { unsafe { let _ = PostMessageW(Some(hwnd_from(raw)), WM_CLOSE, windows::Win32::Foundation::WPARAM(0), windows::Win32::Foundation::LPARAM(0)); } }
+pub fn window_title(raw: isize) -> String { let mut t = [0u16; 200]; let n = unsafe { GetWindowTextW(hwnd_from(raw), &mut t) }.max(0) as usize; String::from_utf16_lossy(&t[..n]) }
+/// Понятное имя программы из её файла («Google Chrome», а не chrome.exe)
+pub fn exe_name(path: &str) -> String {
+    use windows::Win32::Storage::FileSystem::*;
+    let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    unsafe {
+        let p = HSTRING::from(path);
+        let n = GetFileVersionInfoSizeW(&p, None);
+        if n == 0 { return stem; }
+        let mut buf = vec![0u8; n as usize];
+        if GetFileVersionInfoW(&p, None, n, buf.as_mut_ptr() as *mut c_void).is_err() { return stem; }
+        let (mut ptr, mut len) = (std::ptr::null_mut::<c_void>(), 0u32);
+        if !VerQueryValueW(buf.as_ptr() as *const c_void, w!("\\VarFileInfo\\Translation"), &mut ptr, &mut len).as_bool() || len < 4 { return stem; }
+        let t = std::slice::from_raw_parts(ptr as *const u16, 2);
+        let q = HSTRING::from(format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", t[0], t[1]));
+        if !VerQueryValueW(buf.as_ptr() as *const c_void, &q, &mut ptr, &mut len).as_bool() || len < 2 { return stem; }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr as *const u16, len as usize - 1)).trim_matches(char::from(0)).trim().to_string();
+        if s.is_empty() || s.chars().count() > 40 { stem } else { s }
+    }
+}
+
 pub struct Fg { pub rect: (i32, i32, i32, i32), pub class: String, pub pid: u32, pub iconic: bool }
 
 pub fn foreground() -> Option<Fg> {

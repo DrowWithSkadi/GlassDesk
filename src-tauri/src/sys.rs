@@ -1,0 +1,129 @@
+// Состояние ноутбука для верхней полоски: заряд, громкость, яркость, Bluetooth, Wi-Fi, язык
+use serde_json::{json, Value};
+use windows::core::{Interface, BSTR, HSTRING, PCWSTR};
+use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+use windows::Networking::Connectivity::NetworkInformation;
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::System::Com::*;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Wmi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub fn battery() -> Value {
+    let mut p = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut p) }.is_err() || p.BatteryFlag & 128 != 0 || p.BatteryLifePercent > 100 { return Value::Null; }
+    let left = if p.BatteryLifeTime == u32::MAX { Value::Null } else { json!(p.BatteryLifeTime / 60) };
+    json!({ "pct": p.BatteryLifePercent, "ac": p.ACLineStatus == 1, "left": left })
+}
+
+fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
+    unsafe {
+        let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        e.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)
+    }
+}
+pub fn volume() -> Value {
+    (|| -> windows::core::Result<Value> { unsafe { let v = endpoint()?; Ok(json!({ "v": (v.GetMasterVolumeLevelScalar()? * 100.0).round() as i32, "mute": v.GetMute()?.as_bool() })) } })().unwrap_or(Value::Null)
+}
+pub fn set_volume(pct: f32) {
+    let _ = (|| -> windows::core::Result<()> { unsafe { let v = endpoint()?; v.SetMasterVolumeLevelScalar((pct / 100.0).clamp(0.0, 1.0), std::ptr::null())?; if pct > 0.0 { v.SetMute(false, std::ptr::null())?; } Ok(()) } })();
+}
+pub fn toggle_mute() {
+    let _ = (|| -> windows::core::Result<()> { unsafe { let v = endpoint()?; let m = v.GetMute()?.as_bool(); v.SetMute(!m, std::ptr::null()) } })();
+}
+
+/// Яркость встроенного экрана (WMI). У внешних мониторов её нет — тогда None
+pub struct Bright { svc: Option<IWbemServices>, dead: bool }
+impl Bright {
+    pub fn new() -> Self { Bright { svc: None, dead: false } }
+    fn svc(&mut self) -> Option<IWbemServices> {
+        if self.svc.is_none() && !self.dead {
+            self.svc = (|| -> windows::core::Result<IWbemServices> { unsafe {
+                let loc: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
+                let e = BSTR::new();
+                let s = loc.ConnectServer(&BSTR::from("root\\WMI"), &e, &e, &e, 0, &e, None)?;
+                CoSetProxyBlanket(&s, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, PCWSTR::null(), RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE)?;
+                Ok(s)
+            } })().ok();
+            if self.svc.is_none() { self.dead = true; }
+        }
+        self.svc.clone()
+    }
+    fn first(svc: &IWbemServices, class: &str) -> windows::core::Result<IWbemClassObject> {
+        unsafe {
+            let en = svc.ExecQuery(&BSTR::from("WQL"), &BSTR::from(format!("SELECT * FROM {class} WHERE Active=TRUE")), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None)?;
+            let mut row = [None]; let mut n = 0;
+            en.Next(3000, &mut row, &mut n).ok()?;
+            row[0].take().ok_or_else(|| windows::core::Error::from_hresult(windows::core::HRESULT(-1)))
+        }
+    }
+    fn prop(o: &IWbemClassObject, name: &str) -> windows::core::Result<VARIANT> {
+        let mut v = VARIANT::default();
+        unsafe { o.Get(&HSTRING::from(name), 0, &mut v, None, None)?; }
+        Ok(v)
+    }
+    pub fn get(&mut self) -> Option<i32> {
+        let s = self.svc()?;
+        let o = match Self::first(&s, "WmiMonitorBrightness") { Ok(o) => o, Err(_) => { self.dead = true; self.svc = None; return None; } };
+        let v = Self::prop(&o, "CurrentBrightness").ok()?;
+        i32::try_from(&v).ok().or_else(|| unsafe { Some(v.Anonymous.Anonymous.Anonymous.bVal as i32) })
+    }
+    pub fn set(&mut self, pct: i32) {
+        let Some(s) = self.svc() else { return };
+        let _ = (|| -> windows::core::Result<()> { unsafe {
+            let o = Self::first(&s, "WmiMonitorBrightnessMethods")?;
+            let path = BSTR::try_from(&Self::prop(&o, "__PATH")?)?;
+            let mut class = None;
+            s.GetObject(&BSTR::from("WmiMonitorBrightnessMethods"), WBEM_GENERIC_FLAG_TYPE(0), None, Some(&mut class), None)?;
+            let mut sig = None;
+            let mut none = None;
+            class.unwrap().GetMethod(&HSTRING::from("WmiSetBrightness"), 0, &mut sig, &mut none)?;
+            let args = sig.unwrap().SpawnInstance(0)?;
+            args.Put(&HSTRING::from("Timeout"), 0, &VARIANT::from(0i32), 0)?;
+            args.Put(&HSTRING::from("Brightness"), 0, &VARIANT::from(pct.clamp(1, 100) as u8), 0)?;
+            s.ExecMethod(&path, &BSTR::from("WmiSetBrightness"), WBEM_GENERIC_FLAG_TYPE(0), None, &args, None, None)
+        } })();
+    }
+}
+
+fn radio(kind: RadioKind) -> Option<Radio> {
+    let l = Radio::GetRadiosAsync().ok()?.get().ok()?;
+    for i in 0..l.Size().ok()? { if let Ok(r) = l.GetAt(i) { if r.Kind().ok() == Some(kind) { return Some(r); } } }
+    None
+}
+pub fn radio_state(bt: bool) -> Value {
+    match radio(if bt { RadioKind::Bluetooth } else { RadioKind::WiFi }).and_then(|r| r.State().ok()) { Some(s) => json!(s == RadioState::On), None => Value::Null }
+}
+pub fn set_radio(bt: bool, on: bool) {
+    let _ = Radio::RequestAccessAsync().and_then(|o| o.get());
+    if let Some(r) = radio(if bt { RadioKind::Bluetooth } else { RadioKind::WiFi }) { let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|o| o.get()); }
+}
+/// Сеть: имя, это Wi-Fi или кабель, сила сигнала
+pub fn network() -> Value {
+    (|| -> windows::core::Result<Value> {
+        let p = NetworkInformation::GetInternetConnectionProfile()?;
+        let wlan = p.IsWlanConnectionProfile().unwrap_or(false);
+        let bars = p.GetSignalBars().and_then(|b| b.Value()).map(|b| json!(b)).unwrap_or(Value::Null);
+        Ok(json!({ "name": p.ProfileName()?.to_string(), "wlan": wlan, "bars": bars }))
+    })().unwrap_or(Value::Null)
+}
+
+pub fn lang() -> String {
+    let id = unsafe { let h = GetForegroundWindow(); GetKeyboardLayout(GetWindowThreadProcessId(h, None)).0 as usize & 0x3ff };
+    match id { 0x19 => "РУС", 0x09 => "ENG", 0x25 => "EST", 0x22 => "УКР", 0x07 => "DEU", 0x0b => "FIN", 0x26 => "LAV", 0x27 => "LIT", _ => "" }.into()
+}
+pub fn next_lang(target: isize) { unsafe { let _ = PostMessageW(Some(crate::win::hwnd_from(target)), WM_INPUTLANGCHANGEREQUEST, windows::Win32::Foundation::WPARAM(2), windows::Win32::Foundation::LPARAM(0)); } }
+
+/// Сочетание с клавишей Win: пуск, уведомления
+pub fn win_key(k: Option<u16>) {
+    let key = |vk: u16, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
+    let mut v = vec![key(0x5B, false)];
+    if let Some(k) = k { v.push(key(k, false)); v.push(key(k, true)); }
+    v.push(key(0x5B, true));
+    unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32); }
+}
+#[allow(dead_code)] fn _keep(x: &impl Interface) -> bool { x.as_raw().is_null() }

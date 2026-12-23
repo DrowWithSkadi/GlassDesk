@@ -26,8 +26,8 @@
   /* точка под открытой программой */
   .dot { position: absolute; bottom: 14px; left: -2.5px; width: 5px; height: 5px; border-radius: 3px; background: var(--fg); opacity: 0; will-change: transform; transition: opacity .3s, width .3s var(--ease), margin .3s var(--ease); }
   .dot.on { opacity: .75; } .dot.act { opacity: 1; width: 14px; margin-left: -4.5px; background: var(--accent); }
-  #sep { position: absolute; left: 0; bottom: 24px; width: 1px; height: calc(var(--s) - 8px); background: rgba(255, 255, 255, .28); }
-  .st-light #sep { background: rgba(0, 0, 0, .2); }
+  .sep { position: absolute; left: 0; bottom: 24px; width: 1px; height: calc(var(--s) - 8px); background: rgba(255, 255, 255, .28); }
+  .st-light .sep { background: rgba(0, 0, 0, .2); }
   #tip { position: absolute; left: 0; bottom: 0; white-space: nowrap; padding: 6px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(22, 27, 36, .92); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .18), 0 6px 18px rgba(0, 0, 0, .3); opacity: 0; transition: opacity .16s; will-change: transform; }
   #tip.on { opacity: 1; }
   /* живой фон: то, что на самом деле под панелью (окно Chrome, игра, папка), а не обои */
@@ -105,32 +105,33 @@
     const body = document.body, root = document.documentElement, $ = (i) => document.getElementById(i);
     const wrap = $('wrap'), dock = $('dock'), itemsEl = $('items'), tip = $('tip');
     const PAD = 12, GAPX = 8, BOT = 10;
-    const L = { its: [], base: 0, w: 0, x: 0, h: 0, vh: 0, mx: 0, tx: 0, raf: 0, last: 0, sep: null };
+    const L = { its: [], base: 0, w: 0, x: 0, h: 0, vh: 0, mx: 0, tx: 0, raf: 0, last: 0, seps: [] };
     const glass = GD.glass(dock, { rect: () => ({ left: L.x, top: innerHeight - BOT - dock.offsetHeight }) });
     GD.interactive(dock, { tilt: false });
 
-    let sig = '', hovered = false, hideT = null, showT = null, smart = false, over = false, libOn = false, run = {}, drag = null;
+    let sig = '', hovered = false, hideT = null, showT = null, smart = false, over = false, libOn = false, run = {}, drag = null, opened = [];
+    const sigOf = (pinned) => { const d = GD.cfg.dock; return JSON.stringify([pinned, d.showTrash, d.size, Math.max(1, d.magnify), opened]); };
 
     const iconHtml = (it) => it.icon ? `<img src="${GD.esc(it.icon)}" draggable="false">` : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
 
     function render() {
       const d = GD.cfg.dock, F = Math.max(1, d.magnify);
-      const s = JSON.stringify([d.items, d.showTrash, d.size, F]);
-      if (s === sig) return;
+      const s = sigOf(d.items);
+      if (s === sig || drag) return;
       sig = s;
       body.style.setProperty('--s', d.size + 'px');
       body.style.setProperty('--big', Math.round(d.size * F) + 'px'); // значок сразу нарисован в большом размере и только уменьшается — всегда чёткий
       const old = new Map(L.its.map((o) => [o.id, o])), first = !L.its.length;
-      const list = [...d.items.map((it) => ({ it, id: it.id, name: it.name })), ...(d.showTrash ? [{ id: 'trash', name: 'Корзина', it: { builtin: 'trash' }, trash: true }] : [])];
+      // sec: 0 — закреплённые, 1 — просто открытые, 2 — корзина; между группами тонкая черта
+      const list = [...d.items.map((it) => ({ it, id: it.id, name: it.name, sec: 0 })), ...opened.map((it) => ({ it, id: it.id, name: it.name, sec: 1 })), ...(d.showTrash ? [{ id: 'trash', name: 'Корзина', it: { builtin: 'trash' }, trash: true, sec: 2 }] : [])];
       itemsEl.innerHTML = '';
-      L.sep = null;
-      if (d.showTrash) { L.sep = document.createElement('div'); L.sep.id = 'sep'; itemsEl.appendChild(L.sep); L.sep.style.bottom = '4px'; }
+      L.seps = [0, 1].map(() => { const n = document.createElement('div'); n.className = 'sep'; n.style.bottom = '4px'; itemsEl.appendChild(n); return n; });
       L.its = list.map((o) => {
         const n = document.createElement('div'); n.className = 'it' + (!first && !old.has(o.id) ? ' new' : ''); n.dataset.id = o.id; n.innerHTML = `<div class="ic">${iconHtml(o.it)}</div>`;
         const dot = document.createElement('div'); dot.className = 'dot'; dot.style.bottom = '-8px';
         itemsEl.append(n, dot);
         const p = old.get(o.id);
-        const r = { ...o, n, dot, x: p ? p.x : null, s: 1 };
+        const r = { ...o, open: o.sec === 1, n, dot, x: p ? p.x : null, s: 1 };
         bind(r); return r;
       });
       marks(); layout(true); GD.updateGlass(); reportHits();
@@ -140,7 +141,7 @@
     function layout(now) {
       const d = GD.cfg.dock, S = d.size, F = Math.max(1, d.magnify), its = L.its;
       let c = PAD; const base = [];
-      for (const o of its) { if (o.trash) c += 14; base.push(c + S / 2); c += S + GAPX; }
+      for (let i = 0; i < its.length; i++) { if (i && its[i].sec !== its[i - 1].sec) c += 14; base.push(c + S / 2); c += S + GAPX; }
       L.base = c - GAPX + PAD;
       const x0 = (innerWidth - L.base) / 2, m = L.mx - x0, range = S * 2.7, h = L.h;
       let e = 0; const sc = its.map((o, i) => { const q = Math.abs(m - base[i]) / range; const k = q < 1 && !drag ? Math.cos(q * Math.PI / 2) ** 2 : 0; return 1 + (F - 1) * h * k; });
@@ -151,6 +152,7 @@
       const left = x0 - before; L.w = L.base + acc; L.x = left;
       dock.style.width = L.w.toFixed(2) + 'px'; dock.style.transform = `translate3d(${left.toFixed(2)}px,0,0)`;
       const big = Math.round(S * F);
+      let sn = 0;
       its.forEach((o, i) => {
         let x = left + pos[i], y = 0, s = sc[i];
         if (drag && drag.o === o) { x = drag.x; y = drag.y; s = 1.12; o.x = x; }
@@ -158,8 +160,9 @@
         o.s = s;
         o.n.style.transform = `translate3d(${o.x.toFixed(2)}px,${y.toFixed(1)}px,0) scale(${(s * S / big).toFixed(4)})`;
         o.dot.style.transform = `translate3d(${o.x.toFixed(2)}px,0,0)`;
-        if (o.trash && L.sep) L.sep.style.transform = `translate3d(${(o.x - S * s / 2 - 11).toFixed(2)}px,0,0)`;
+        if (i && o.sec !== its[i - 1].sec && L.seps[sn]) { const p = drag && drag.o === o ? left + pos[i] : o.x; L.seps[sn].style.display = ''; L.seps[sn++].style.transform = `translate3d(${(p - S * s / 2 - 11).toFixed(2)}px,0,0)`; }
       });
+      for (; sn < 2; sn++) if (L.seps[sn]) L.seps[sn].style.display = 'none';
       moveTip();
       GD.updateGlass(glass); placeLive();
       return e;
@@ -183,6 +186,7 @@
     function moveTip() { const o = tipFor; if (!o) return; const w = tip.offsetWidth, x = Math.max(6, Math.min(innerWidth - w - 6, o.x - w / 2)); tip.style.transform = `translate3d(${x.toFixed(1)}px,${(-(BOT * 2 + GD.cfg.dock.size * o.s + 12)).toFixed(1)}px,0)`; }
 
     function marks() { for (const o of L.its) { const st = run[o.id]; o.dot.classList.toggle('on', !!st); o.dot.classList.toggle('act', st === 2); } }
+    api.on('dock:open', (v) => { opened = v || []; render(); });
     api.on('dock:running', (r) => { run = r || {}; marks(); });
 
     function bind(o) {
@@ -197,8 +201,10 @@
           if (!moved) { moved = true; drag = { o, x: ev.clientX, y: 0 }; n.classList.add('grab'); setTip(null); reportHits(); }
           drag.x = ev.clientX; drag.y = Math.max(-46, Math.min(0, ev.clientY - sy));
           // соседи расступаются, пока значок едет
-          const S = GD.cfg.dock.size, x0 = (innerWidth - L.base) / 2 + PAD, max = L.its.filter((q) => !q.trash).length - 1;
-          const to = Math.max(0, Math.min(max, Math.floor((ev.clientX - x0) / (S + GAPX)))), from = L.its.indexOf(o);
+          const S = GD.cfg.dock.size, x0 = (innerWidth - L.base) / 2 + PAD, pins = L.its.filter((q) => q !== o && q.sec === 0).length, slot = Math.floor((ev.clientX - x0) / (S + GAPX)), from = L.its.indexOf(o);
+          // открытую программу можно затащить к закреплённым — она закрепится на этом месте
+          let to = Math.max(0, Math.min(pins, slot));
+          if (o.open) { if (slot < pins || (o.sec === 0 && slot <= pins)) o.sec = 0; else { o.sec = 1; to = from < pins ? pins : from; } }
           if (to !== from) { L.its.splice(from, 1); L.its.splice(to, 0, o); }
           L.slide = true; kick();
         };
@@ -210,9 +216,9 @@
           }
           drag = null; n.classList.remove('grab'); L.slide = true; kick(); reportHits();
           const to = L.its.indexOf(o);
+          if (o.open) { if (o.sec === 0) api.dockPin(id, to); else { sig = ''; render(); } return; }
           // порядок уже на экране — просто запоминаем его
-          const items = L.its.filter((q) => !q.trash).map((q) => q.it), d = GD.cfg.dock;
-          sig = JSON.stringify([items, d.showTrash, d.size, Math.max(1, d.magnify)]);
+          sig = sigOf(L.its.filter((q) => q.sec === 0).map((q) => q.it));
           api.dockMove(id, to);
         };
         n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);

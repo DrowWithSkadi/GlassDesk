@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>GlassDesk bar</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  :root { --bh: 32px; }
+  #bar { position: absolute; inset: 0 0 auto 0; height: var(--bh); display: flex; align-items: center; padding: 0 8px; font-size: 13px; font-weight: 550; color: #fff; }
+  #bg { position: absolute; inset: 0; overflow: hidden; z-index: -1; }
+  #bg i { position: absolute; inset: -40px -40px; background-color: #1c222c; background-image: var(--wall); background-repeat: no-repeat; filter: blur(16px) saturate(1.25); }
+  #bg::after { content: ''; position: absolute; inset: 0; background: rgba(14, 18, 26, .5); box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .1); }
+  #app { padding: 0 8px; font-weight: 650; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp { flex: 1; }
+  .b { height: 24px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: default; white-space: nowrap; }
+  .b:hover { background: rgba(255, 255, 255, .13); }
+  .b.on { background: rgba(255, 255, 255, .2); }
+  .b.off { opacity: .5; }
+  .b:focus-visible, .p button:focus-visible, .p input:focus-visible { outline: 2px solid rgb(var(--ac)); outline-offset: 1px; }
+  .b[hidden] { display: none; }
+  .bat { position: relative; width: 25px; height: 12.5px; flex: none; border-radius: 4px; box-shadow: inset 0 0 0 1.3px rgba(255, 255, 255, .62); margin-right: 3px; }
+  .bat::after { content: ''; position: absolute; right: -3px; top: 4px; width: 1.7px; height: 4.5px; border-radius: 0 2px 2px 0; background: rgba(255, 255, 255, .62); }
+  .bat i { position: absolute; left: 2.6px; top: 2.6px; bottom: 2.6px; border-radius: 1.8px; background: #fff; }
+  .bat.ac i { background: #6fdc8c; } .bat.low i { background: #ff6961; }
+  .bat svg { position: absolute; left: 7px; top: -1.200px; width: 11px; height: 15px; }
+
+  /* Окошко управления */
+  .p { position: absolute; top: calc(var(--bh) + 8px); right: 10px; width: 344px; padding: 12px; border-radius: 22px; color: #fff; background: rgba(26, 31, 41, .96); box-shadow: inset 0 0 0 .7px rgba(255, 255, 255, .16), 0 18px 44px -10px rgba(0, 0, 0, .55); display: none; }
+  .open .p { display: grid; gap: 10px; animation: in .22s var(--ease); }
+  @keyframes in { from { opacity: 0; transform: translateY(-8px); } }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .t { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 0; border-radius: 15px; background: rgba(255, 255, 255, .08); color: #fff; font: inherit; text-align: left; }
+  .t:hover { background: rgba(255, 255, 255, .12); }
+  .t .c { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .13); }
+  .t.on .c { background: rgb(var(--ac)); color: #10151c; }
+  .t div { min-width: 0; } .t b { display: block; font-size: 13px; font-weight: 620; }
+  .t small { display: block; font-size: 11.5px; color: rgba(255, 255, 255, .66); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sl { padding: 10px 13px 13px; border-radius: 15px; background: rgba(255, 255, 255, .08); }
+  .sl[hidden], .t[hidden] { display: none; }
+  .sl .h { display: flex; align-items: center; font-size: 13px; font-weight: 620; margin-bottom: 9px; } .sl .h span { margin-left: auto; color: rgba(255, 255, 255, .72); font-variant-numeric: tabular-nums; }
+  .sl .r { display: flex; align-items: center; gap: 10px; } .sl .r button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: #fff; display: grid; place-items: center; flex: none; } .sl .r button:hover { background: rgba(255, 255, 255, .13); }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 22px; margin: 0; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgb(var(--ac)) var(--v, 0%), rgba(255, 255, 255, .2) var(--v, 0%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+  .st-light { --ac: 186, 220, 245 !important; }
+</style>
+</head>
+<body>
+  <div id="bar"><div id="bg"><i class="wall-align"></i></div>
+    <span id="app"></span><span class="sp"></span>
+    <button class="b" id="lang" title="Сменить язык"></button>
+    <button class="b" id="wifi"></button><button class="b" id="bt"></button>
+    <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
+    <button class="b" id="clock"></button>
+  </div>
+  <div class="p" id="p">
+    <div class="two">
+      <button class="t" id="tWifi"><span class="c"></span><div><b>Wi-Fi</b><small></small></div></button>
+      <button class="t" id="tBt"><span class="c"></span><div><b>Bluetooth</b><small></small></div></button>
+    </div>
+    <div class="sl" id="sBri"><div class="h">Яркость<span></span></div><div class="r"><button tabindex="-1"></button><input type="range" min="1" max="100" aria-label="Яркость"></div></div>
+    <div class="sl" id="sVol"><div class="h">Громкость<span></span></div><div class="r"><button title="Выключить звук"></button><input type="range" min="0" max="100" aria-label="Громкость"></div></div>
+    <button class="t" id="tBat"><span class="c"></span><div><b></b><small></small></div></button>
+    <div class="two">
+      <button class="t" id="tBell"><span class="c"></span><div><b>Уведомления</b></div></button>
+      <button class="t" id="tTray" title="На 12 секунд покажет панель задач Windows"><span class="c"></span><div><b>Трей Windows</b></div></button>
+    </div>
+  </div>
+  <script src="tauri-api.js"></script>
+  <script src="common.js"></script>
+  <script src="icons.js"></script>
+  <script>
+  (async () => {
+    await GD.init();
+    const $ = (i) => document.getElementById(i), ln = Icons.line, body = document.body;
+    let s = await api.sysState() || {}, open = false;
+    const hold = { vol: 0, bri: 0 }; // пока двигают ползунок, ответы Windows его не дёргают
+    const put = (n, h) => { if (n._h !== h) { n._h = h; n.innerHTML = h; } };
+    const volIc = (v) => v.mute || !v.v ? 'vol0' : v.v < 50 ? 'vol1' : 'vol2';
+    const BOLT = '<svg viewBox="0 0 11 15"><path d="M6.300 1 2 8.300h2.900L4.300 14 9 6.500H6z" fill="#fff" stroke="#1c222c" stroke-width="1.200" stroke-linejoin="round"/></svg>';
+    const mins = (m) => m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`;
+
+    function draw() {
+      const c = GD.cfg.bar || {}, pc = (x) => c.percent === false ? '' : `<span>${x}%</span>`;
+      put($('app'), c.app === false ? '' : GD.esc(s.app || ''));
+      const lang = $('lang'); lang.hidden = c.lang === false || !s.lang; put(lang, s.lang || '');
+      const lan = s.net && !s.net.wlan, on = s.wifi !== false && s.net && s.net.wlan;
+      const w = $('wifi'); w.hidden = s.wifi == null && !s.net; w.classList.toggle('off', !lan && !on); put(w, ln(lan ? 'lan' : on ? 'wifi' : 'wifi0', 18)); w.title = s.net ? s.net.name : 'Нет сети';
+      const b = $('bt'); b.hidden = s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17)); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
+      const br = $('bri'); br.hidden = s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
+      const v = $('vol'); v.hidden = !s.vol; if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
+      const bt = $('bat'); bt.hidden = !s.bat;
+      if (s.bat) { put(bt, `<span class="bat ${s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
+      if (!open) return;
+      const tw = $('tWifi'), tb = $('tBt'), sub = (n, t) => put(n.querySelector('small'), GD.esc(t));
+      tw.hidden = s.wifi == null; tw.classList.toggle('on', !!s.wifi); put(tw.querySelector('.c'), ln('wifi', 19)); sub(tw, !s.wifi ? 'Выключен' : on ? s.net.name : lan ? 'Включён, сеть по кабелю' : 'Не подключён');
+      tb.hidden = s.bt == null; tb.classList.toggle('on', !!s.bt); put(tb.querySelector('.c'), ln('bt', 18)); sub(tb, s.bt ? 'Включён' : 'Выключен');
+      for (const [k, id, val, ic] of [['bri', 'sBri', s.bri, 'sun'], ['vol', 'sVol', s.vol && s.vol.v, s.vol ? volIc(s.vol) : 'vol1']]) {
+        const n = $(id), i = n.querySelector('input'); n.hidden = val == null; if (val == null) continue;
+        put(n.querySelector('.r button'), ln(ic, 19)); put(n.querySelector('.h span'), k === 'vol' && s.vol.mute ? 'Без звука' : val + '%');
+        i.value = val; i.style.setProperty('--v', ((val - i.min) / (i.max - i.min) * 100) + '%');
+      }
+      const ba = $('tBat'); ba.hidden = !s.bat;
+      if (s.bat) { put(ba.querySelector('.c'), ln('power', 18)); put(ba.querySelector('b'), `Батарея: ${s.bat.pct}%`); sub(ba, s.bat.ac ? (s.bat.pct >= 100 ? 'Заряжена' : 'Подключена к сети') : s.bat.left ? `Хватит примерно на ${mins(s.bat.left)}` : 'Работает от батареи'); }
+      hits();
+    }
+    let hs = '';
+    function hits() {
+      if (!open || !api.setHitRects) return;
+      const r = $('p').getBoundingClientRect(), a = [{ x: 0, y: 0, w: innerWidth, h: 32 }, { x: Math.floor(r.x), y: Math.floor(r.y) - 8, w: Math.ceil(r.width), h: Math.ceil(r.height) + 8 }], k = JSON.stringify(a);
+      if (k !== hs) { hs = k; api.setHitRects(a); }
+    }
+    async function toggle(v) {
+      if (v === open) return;
+      open = v;
+      if (v) { hs = ''; body.classList.add('open'); draw(); await api.barOpen(true); setTimeout(hits, 60); setTimeout(hits, 300); }
+      else { body.classList.remove('open'); requestAnimationFrame(() => api.barOpen(false)); }
+      for (const i of ['wifi', 'bt', 'bri', 'vol', 'bat']) $(i).classList.toggle('on', v);
+    }
+    // send: шлём значение не чаще 20 раз в секунду, последнее — обязательно
+    const q = {};
+    function send(k, val) {
+      hold[k] = Date.now() + 1300;
+      if (k === 'vol') s.vol = { v: val, mute: val > 0 ? false : s.vol.mute }; else s.bri = val;
+      draw();
+      q[k] = val; if (q[k + 'T']) return;
+      q[k + 'T'] = setTimeout(() => { q[k + 'T'] = 0; api.sysDo(`${k}:${q[k]}`); }, 50);
+    }
+    const step = (k, e) => { e.preventDefault(); const cur = k === 'vol' ? s.vol && s.vol.v : s.bri; if (cur == null) return; send(k, Math.max(k === 'vol' ? 0 : 1, Math.min(100, cur + (e.deltaY < 0 ? 4 : -4)))); };
+    $('vol').addEventListener('wheel', (e) => step('vol', e), { passive: false }); $('sVol').addEventListener('wheel', (e) => step('vol', e), { passive: false });
+    $('bri').addEventListener('wheel', (e) => step('bri', e), { passive: false }); $('sBri').addEventListener('wheel', (e) => step('bri', e), { passive: false });
+    $('sVol').querySelector('input').oninput = (e) => send('vol', +e.target.value);
+    $('sBri').querySelector('input').oninput = (e) => send('bri', +e.target.value);
+    $('sVol').querySelector('.r button').onclick = () => { s.vol.mute = !s.vol.mute; hold.vol = Date.now() + 900; draw(); api.sysDo('mute'); };
+    for (const i of ['wifi', 'bt', 'bri', 'vol', 'bat']) $(i).onclick = () => toggle(!open);
+    $('lang').onclick = () => api.sysDo('lang');
+    $('clock').onclick = () => { toggle(false); api.sysDo('notify'); };
+    $('tWifi').onclick = () => { api.sysDo('wf:' + (s.wifi ? 0 : 1)); s.wifi = !s.wifi; if (!s.wifi) s.net = null; draw(); };
+    $('tBt').onclick = () => { api.sysDo('bt:' + (s.bt ? 0 : 1)); s.bt = !s.bt; draw(); };
+    $('tWifi').oncontextmenu = $('wifi').oncontextmenu = (e) => { e.preventDefault(); toggle(false); api.sysDo('wifi'); };
+    $('tBt').oncontextmenu = $('bt').oncontextmenu = (e) => { e.preventDefault(); toggle(false); api.sysDo('bt'); };
+    $('tBat').onclick = () => { toggle(false); api.sysDo('power'); };
+    $('tBell').onclick = () => { toggle(false); api.sysDo('notify'); };
+    $('tTray').onclick = () => { toggle(false); api.sysDo('peek'); };
+    put($('tBell').querySelector('.c'), ln('bell', 18)); put($('tTray').querySelector('.c'), ln('tray', 18));
+    addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') toggle(false); });
+    api.on('bar:close', () => toggle(false));
+    api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; draw(); });
+    GD.on('config', draw);
+    const D = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+    (function tick() { const d = new Date(); put($('clock'), `${D[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}&nbsp;&nbsp;${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); setTimeout(tick, 1000 - d.getMilliseconds()); })();
+    draw(); GD.updateGlass();
+  })();
+  </script>
+</body>
+</html>

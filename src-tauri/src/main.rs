@@ -3,6 +3,7 @@
 
 mod apps;
 mod audio;
+mod sys;
 mod defaults;
 mod media;
 mod win;
@@ -51,6 +52,12 @@ struct St {
     back: Mutex<Back>,
     run: Mutex<HashMap<String, isize>>,
     last_fg: Mutex<isize>,
+    opened: Mutex<Vec<Value>>,
+    sys_tx: Mutex<Option<Sender<String>>>,
+    last_sys: Mutex<Value>,
+    area_on: AtomicBool,
+    peek: Mutex<Option<Instant>>,
+    bar_open: AtomicBool,
 }
 /// Живой фон панели: спрятана ли она из снимков, когда последний раз спрашивали и какой был кадр
 #[derive(Default)]
@@ -272,7 +279,7 @@ fn sync_dock(app: &AppHandle) {
     }
     let Ok(win) = WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("renderer/dock.html".into()))
         .title("GlassDesk Dock").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
-        .resizable(false).focused(false).visible(false).always_on_top(true).disable_drag_drop_handler().build() else { return };
+        .resizable(false).focused(false).visible(false).always_on_top(true).build() else { return };
     let _ = win.set_position(PhysicalPosition::new(x, y));
     let _ = win.set_size(PhysicalSize::new(w, h));
     let _ = win.set_ignore_cursor_events(true);
@@ -282,9 +289,79 @@ fn sync_dock(app: &AppHandle) {
     let w2 = win.clone();
     win.on_window_event(move |e| match e {
         WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => emit_pos(&a, &w2),
+        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+            let p: Vec<String> = paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+            let a2 = a.clone();
+            std::thread::spawn(move || add_dock_paths(&a2, p));
+        }
         WindowEvent::Focused(false) => { if st(&a).library.load(SeqCst) { let _ = a.emit_to("dock", "library", false); } }
         _ => {}
     });
+}
+
+/* ---------------- Верхняя полоска ---------------- */
+const BAR_H: f64 = 32.0;
+fn bar_on(s: &St) -> bool { s.cfg.lock().unwrap()["bar"]["enabled"].as_bool().unwrap_or(true) }
+fn sync_bar(app: &AppHandle) {
+    let s = st(app);
+    let existing = app.get_webview_window("bar");
+    if !bar_on(&s) { if let Some(w) = existing { let _ = w.destroy(); } s.bar_open.store(false, SeqCst); return; }
+    let m = mon(app);
+    let h = ((if s.bar_open.load(SeqCst) { 520.0 } else { BAR_H }) * m.scale).round() as u32;
+    let place = |w: &WebviewWindow| { let _ = w.set_position(PhysicalPosition::new(m.x, m.y)); let _ = w.set_size(PhysicalSize::new(m.w as u32, h)); };
+    if let Some(w) = existing { place(&w); emit_pos(app, &w); return; }
+    let Ok(w) = WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("renderer/bar.html".into()))
+        .title("GlassDesk Bar").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
+        .resizable(false).focused(false).visible(false).always_on_top(true).disable_drag_drop_handler().build() else { return };
+    place(&w);
+    if s.fg.lock().unwrap().as_str() != "full" { let _ = w.show(); }
+    emit_pos(app, &w);
+    let a = app.clone();
+    w.on_window_event(move |e| if let WindowEvent::Focused(false) = e { let _ = a.emit_to("bar", "bar:close", ()); });
+}
+/// Где могут стоять развёрнутые окна: сверху — под полоской, снизу — до панели задач или до самого края, если она спрятана
+fn sync_area(app: &AppHandle) {
+    let s = st(app);
+    let hidden = s.taskbar_hidden.load(SeqCst);
+    let bar = bar_on(&s);
+    let peek = { let mut p = s.peek.lock().unwrap(); if p.map(|t| t.elapsed() > Duration::from_secs(12)).unwrap_or(false) { *p = None; } p.is_some() };
+    if hidden && !peek && win::taskbar_visible() { win::taskbar(false); }
+    let managed = hidden || bar;
+    // area_on: мы уже меняли область (или только запустились после сбоя) — один раз вернём всё как было
+    if !managed && !s.area_on.load(SeqCst) { return; }
+    let m = mon(app);
+    let top = m.y + if bar { (BAR_H * m.scale).round() as i32 } else { 0 };
+    let bottom = if hidden { m.y + m.h } else { win::taskbar_top(m.y + m.h) };
+    win::set_work_area((m.x, top, m.x + m.w, bottom));
+    s.area_on.store(managed, SeqCst);
+}
+fn restore_area(app: &AppHandle) {
+    let m = mon(app);
+    win::taskbar(true);
+    win::set_work_area((m.x, m.y, m.x + m.w, win::taskbar_top(m.y + m.h)));
+}
+#[tauri::command]
+async fn bar_open(app: AppHandle, v: bool) {
+    st(&app).bar_open.store(v, SeqCst);
+    sync_bar(&app);
+    if v { if let Some(w) = app.get_webview_window("bar") { let _ = w.set_focus(); } }
+}
+#[tauri::command]
+fn sys_state(app: AppHandle) -> Value { st(&app).last_sys.lock().unwrap().clone() }
+#[tauri::command]
+fn sys_do(app: AppHandle, action: String) {
+    let s = st(&app);
+    match action.as_str() {
+        "start" => sys::win_key(None),
+        "notify" => sys::win_key(Some(0x4E)),
+        "lang" => sys::next_lang(*s.last_fg.lock().unwrap()),
+        "lib" => open_library(&app),
+        "wifi" => { win::shell_open("ms-settings:network-wifi"); }
+        "bt" => { win::shell_open("ms-settings:bluetooth"); }
+        "power" => { win::shell_open("ms-settings:batterysaver"); }
+        "peek" => { *s.peek.lock().unwrap() = Some(Instant::now()); win::taskbar(true); }
+        _ => { if let Some(tx) = s.sys_tx.lock().unwrap().as_ref() { let _ = tx.send(action); } }
+    }
 }
 
 fn open_library(app: &AppHandle) {
@@ -613,7 +690,7 @@ fn quit(app: &AppHandle) {
     s.quitting.store(true, SeqCst);
     s.audio_quit.store(true, SeqCst);
     save(&s);
-    if s.taskbar_hidden.load(SeqCst) { win::taskbar(true); }
+    if s.area_on.load(SeqCst) { s.area_on.store(false, SeqCst); restore_area(app); }
     app.exit(0);
 }
 
@@ -621,14 +698,17 @@ fn quit(app: &AppHandle) {
 fn apply_all(app: &AppHandle) {
     let s = st(app);
     sync_dock(app);
+    sync_bar(app);
     let (hide_tb, autostart) = { let c = s.cfg.lock().unwrap(); (c["system"]["hideTaskbar"].as_bool().unwrap_or(false), c["system"]["autostart"].as_bool().unwrap_or(true)) };
     if hide_tb != s.taskbar_hidden.load(SeqCst) {
         s.taskbar_hidden.store(hide_tb, SeqCst);
         win::taskbar(!hide_tb);
+        sync_area(app);
         let a = app.clone();
         std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); sync_dock(&a); });
     }
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(autostart, &exe); }
+    sync_area(app);
 }
 
 /* ================= Команды для JS ================= */
@@ -745,17 +825,25 @@ fn dock_context(app: AppHandle, window: WebviewWindow, id: Option<String>) {
     let s = st(&app);
     let it = id.as_ref().and_then(|id| { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(id)).cloned()) });
     let Ok(menu) = Menu::new(&app) else { return };
+    let running = id.as_ref().map(|i| s.run.lock().unwrap().contains_key(i)).unwrap_or(false);
     let add = |mid: String, label: &str| { if let Ok(i) = MenuItem::with_id(&app, mid, label, true, None::<&str>) { let _ = menu.append(&i); } };
+    if let Some(i) = id.as_ref().filter(|i| i.starts_with("r-")) {
+        add(format!("dctx:pin:{i}"), "Закрепить на панели");
+        add(format!("dctx:close:{i}"), "Закрыть окно");
+        if let Ok(sep) = PredefinedMenuItem::separator(&app) { let _ = menu.append(&sep); }
+    }
     if let Some(it) = &it {
         let iid = it["id"].as_str().unwrap_or("");
         add(format!("dctx:open:{iid}"), "Открыть");
         if it["path"].as_str().map(|p| p.len() > 2 && &p[1..2] == ":").unwrap_or(false) { add(format!("dctx:folder:{iid}"), "Показать в папке"); }
         if it["builtin"].is_null() || it["builtin"] == "wsettings" { add(format!("dctx:icon:{iid}"), "Сменить иконку…"); }
-        if it["builtin"] != "settings" { add(format!("dctx:remove:{iid}"), "Убрать из дока"); }
+        if it["builtin"] != "settings" { add(format!("dctx:remove:{iid}"), "Открепить от панели"); }
+        if running { add(format!("dctx:close:{iid}"), "Закрыть окно"); }
+        if let Ok(sep) = PredefinedMenuItem::separator(&app) { let _ = menu.append(&sep); }
     }
     add("dctx:lib:".into(), "Библиотека приложений");
-    add("dctx:add:".into(), "Добавить приложение…");
-    add("dctx:settings:".into(), "Настройки дока");
+    add("dctx:add:".into(), "Закрепить программу…");
+    add("dctx:settings:".into(), "Настройки панели");
     let _ = window.popup_menu(&menu);
 }
 #[tauri::command]
@@ -811,7 +899,7 @@ fn apps_launch(app: AppHandle, id: String) {
 #[tauri::command]
 fn apps_context(app: AppHandle, window: WebviewWindow, id: String) {
     let Ok(menu) = Menu::new(&app) else { return };
-    for (mid, label) in [(format!("actx:open:{id}"), "Открыть"), (format!("actx:dock:{id}"), "Добавить в док"), (format!("actx:folder:{id}"), "Показать в папке")] {
+    for (mid, label) in [(format!("actx:open:{id}"), "Открыть"), (format!("actx:dock:{id}"), "Закрепить на панели"), (format!("actx:folder:{id}"), "Показать в папке")] {
         if let Ok(i) = MenuItem::with_id(&app, mid, label, true, None::<&str>) { let _ = menu.append(&i); }
     }
     let _ = window.popup_menu(&menu);
@@ -868,7 +956,7 @@ fn uninstall(app: AppHandle) {
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(false, &exe); }
     let _ = std::fs::remove_file(start_menu_lnk());
     let _ = std::fs::remove_file(desktop_lnk());
-    if s.taskbar_hidden.load(SeqCst) { win::taskbar(true); }
+    if s.area_on.swap(false, SeqCst) { restore_area(&app); }
     let mut dirs = vec![s.data.clone()];
     if std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false) { dirs.push(install_dir()); }
     let cmd = format!("ping 127.0.0.1 -n 4 >nul & {}", dirs.iter().map(|d| format!("rmdir /s /q \"{}\"", d.display())).collect::<Vec<_>>().join(" & "));
@@ -954,6 +1042,8 @@ fn on_menu(app: &AppHandle, id: &str) {
                         }
                     });
                 }
+                "pin" => pin_opened(app, &arg, None),
+                "close" => if let Some(h) = s.run.lock().unwrap().get(&arg).cloned() { win::close_window(h); },
                 "lib" => open_library(app),
                 "add" => pick_dock_apps(app),
                 "settings" => open_settings(app, Some("dock".into())),
@@ -997,7 +1087,7 @@ fn start_threads(app: &AppHandle) {
                 let _ = a.emit_to("desktop", "cursor", ((cx - wx) as f64 / sc, (cy - wy) as f64 / sc));
             }
         }
-        for label in ["desktop", "dock"] {
+        for label in ["desktop", "dock", "bar"] {
             if (label == "desktop" && (s.edit.load(SeqCst) || s.hidden.load(SeqCst))) || (label == "dock" && s.library.load(SeqCst)) { continue; }
             let Some((wx, wy, sc)) = s.geo.lock().unwrap().get(label).cloned() else { continue };
             let rects = s.hits.lock().unwrap().get(label).cloned().unwrap_or_default();
@@ -1005,6 +1095,10 @@ fn start_threads(app: &AppHandle) {
                 let (x0, y0) = (wx as f64 + r.x * sc, wy as f64 + r.y * sc);
                 (cx as f64) >= x0 && (cx as f64) <= x0 + r.w * sc && (cy as f64) >= y0 && (cy as f64) <= y0 + r.h * sc
             });
+            if label == "bar" && !s.bar_open.load(SeqCst) { // закрытая полоска ловит мышь целиком
+                if !s.inside.lock().unwrap().insert(label.into(), true).unwrap_or(true) { if let Some(w) = a.get_webview_window(label) { let _ = w.set_ignore_cursor_events(false); } }
+                continue;
+            }
             let prev = s.inside.lock().unwrap().get(label).cloned().unwrap_or(false);
             if inside != prev {
                 s.inside.lock().unwrap().insert(label.into(), inside);
@@ -1037,13 +1131,14 @@ fn start_threads(app: &AppHandle) {
                     if let Some(h) = a.get_webview_window("dock").and_then(|w| hwnd_of(&w)) { win::exclude_from_capture(h, false); }
                 }
             }
+            if tick % 6 == 0 { sync_area(&a); }
             if s.library.load(SeqCst) { continue; }
-            let Some(dock) = a.get_webview_window("dock") else { continue };
+            let dock = a.get_webview_window("dock");
             let m = mon(&a);
             let fg = win::foreground();
             let own = fg.as_ref().map(|f| f.pid == std::process::id()).unwrap_or(true);
             if !own { *s.last_fg.lock().unwrap() = win::fg_hwnd(); }
-            let (n, size) = { let c = s.cfg.lock().unwrap(); (c["dock"]["items"].as_array().map(|x| x.len()).unwrap_or(4) as f64 + 1.0, c["dock"]["size"].as_f64().unwrap_or(54.0)) };
+            let (n, size) = { let c = s.cfg.lock().unwrap(); ((c["dock"]["items"].as_array().map(|x| x.len()).unwrap_or(4) + s.opened.lock().unwrap().len()) as f64 + 1.0, c["dock"]["size"].as_f64().unwrap_or(54.0)) };
             let (dx, dy, dw, dh) = dock_geom(&a);
             let half = (((size + 8.0) * n + 40.0) * m.scale / 2.0) as i32;
             let (cx, bottom) = (dx + dw as i32 / 2, dy + dh as i32);
@@ -1051,7 +1146,8 @@ fn start_threads(app: &AppHandle) {
             let mut state = "none";
             if let Some(f) = fg.as_ref().filter(|f| !own && !f.iconic && !matches!(f.class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")) {
                 let (l, t, r, b) = f.rect;
-                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h { state = "full"; }
+                // просто развёрнутое окно — не игра на весь экран
+                if l <= m.x && t <= m.y && r >= m.x + m.w && b >= m.y + m.h && (bar_on(&s) || !win::zoomed(win::fg_hwnd())) { state = "full"; }
             }
             let under = |titles: bool| win::windows_list(titles).iter().any(|w| !w.iconic && w.rect.0 < pr && w.rect.2 > pl && w.rect.1 < bottom && w.rect.3 > pt);
             let over = under(false);
@@ -1060,8 +1156,10 @@ fn start_threads(app: &AppHandle) {
             let prev = s.fg.lock().unwrap().clone();
             if prev != state {
                 *s.fg.lock().unwrap() = state.to_string();
-                if state == "full" { let _ = dock.hide(); }
-                else if prev == "full" { let _ = dock.show(); let _ = dock.set_always_on_top(true); }
+                for w in [dock.clone(), a.get_webview_window("bar")].into_iter().flatten() {
+                    if state == "full" { let _ = w.hide(); }
+                    else if prev == "full" { let _ = w.show(); let _ = w.set_always_on_top(true); }
+                }
                 let _ = a.emit_to("dock", "dock:smart", state == "overlap");
             }
             if over != was_over || tick % 28 == 0 { was_over = over; let _ = a.emit_to("dock", "dock:over", over); }
@@ -1074,16 +1172,34 @@ fn start_threads(app: &AppHandle) {
                 let front = *s.last_fg.lock().unwrap();
                 let mut map = HashMap::new();
                 let mut js = serde_json::Map::new();
+                let mut used: Vec<isize> = vec![];
                 for it in &items {
                     let id = it["id"].as_str().unwrap_or("").to_string();
                     if it["builtin"] == "settings" { if a.get_webview_window("settings").is_some() { js.insert(id, json!(1)); } continue; }
                     let hit: Vec<&win::Win> = list.iter().filter(|w| runs(it, w, exes.get(&w.pid).map(|x| x.as_str()).unwrap_or(""), &mut targets)).collect();
+                    used.extend(hit.iter().map(|w| w.h));
                     if let Some(f) = hit.first() {
                         let act = !own && hit.iter().any(|w| w.h == front && !w.iconic);
                         map.insert(id.clone(), if hit.iter().any(|w| w.h == front) { front } else { f.h });
                         js.insert(id, json!(if act { 2 } else { 1 }));
                     }
                 }
+                // открытые программы, которых на панели нет: показываем их справа, чтобы можно было закрепить
+                let mut open: Vec<Value> = vec![];
+                for w in list.iter().filter(|w| !used.contains(&w.h)) {
+                    let exe = exes.get(&w.pid).cloned().unwrap_or_default();
+                    let Some(it) = opened_item(&s, w, &exe) else { continue };
+                    let id = it["id"].as_str().unwrap_or("").to_string();
+                    let act = !own && w.h == front && !w.iconic;
+                    if open.iter().any(|x| x["id"] == it["id"]) { if act { map.insert(id.clone(), w.h); js.insert(id, json!(2)); } continue; }
+                    if open.len() >= 10 { break; }
+                    map.insert(id.clone(), w.h); js.insert(id, json!(if act { 2 } else { 1 }));
+                    open.push(it);
+                }
+                // порядок не прыгает: кто был раньше, тот и стоит раньше
+                { let mut o = s.opened.lock().unwrap(); let old: Vec<Value> = o.iter().map(|x| x["id"].clone()).collect();
+                  open.sort_by_key(|x| old.iter().position(|i| *i == x["id"]).unwrap_or(99));
+                  if *o != open || tick % 60 == 0 { *o = open.clone(); drop(o); let _ = a.emit_to("dock", "dock:open", open); } }
                 *s.run.lock().unwrap() = map;
                 let v = Value::Object(js);
                 if v != last_run || tick % 60 == 0 { last_run = v.clone(); let _ = a.emit_to("dock", "dock:running", v); }
@@ -1118,6 +1234,46 @@ fn start_threads(app: &AppHandle) {
     let (on, q) = (st(app).audio_on.clone(), st(app).audio_quit.clone());
     std::thread::spawn(move || audio::run(on, q, move |b| { let _ = a.emit_to("desktop", "audio", b); }));
 
+    // 3в) Заряд, громкость, яркость, Bluetooth и сеть для верхней полоски
+    let a = app.clone();
+    let (tx, rx) = channel::<String>();
+    *st(app).sys_tx.lock().unwrap() = Some(tx);
+    std::thread::spawn(move || {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+        let mut br = sys::Bright::new();
+        let (mut tick, mut slow) = (0u32, json!({}));
+        loop {
+            let mut acts: Vec<String> = rx.recv_timeout(Duration::from_millis(900)).into_iter().collect();
+            while let Ok(x) = rx.try_recv() { acts.push(x); }
+            let s = st(&a);
+            if s.quitting.load(SeqCst) { break; }
+            // ползунок шлёт много значений подряд — берём последнее каждого вида
+            let last = |k: &str| acts.iter().rev().find(|x| x.starts_with(k)).and_then(|x| x[k.len()..].parse::<f32>().ok());
+            if let Some(v) = last("vol:") { sys::set_volume(v); }
+            if let Some(v) = last("bri:") { br.set(v as i32); }
+            if let Some(v) = last("bt:") { sys::set_radio(true, v > 0.0); }
+            if let Some(v) = last("wf:") { sys::set_radio(false, v > 0.0); }
+            if acts.iter().any(|x| x == "mute") { sys::toggle_mute(); }
+            if !bar_on(&s) { continue; }
+            let sliding = !acts.is_empty() && acts.iter().all(|x| x.starts_with("vol:") || x.starts_with("bri:"));
+            if !sliding && (tick % 4 == 0 || !acts.is_empty()) {
+                slow = json!({ "bri": br.get(), "bt": sys::radio_state(true), "wifi": sys::radio_state(false), "net": sys::network(), "bat": sys::battery() });
+            }
+            if let Some(v) = last("bri:") { slow["bri"] = json!(v as i32); }
+            tick += 1;
+            let mut v = slow.clone();
+            v["vol"] = sys::volume();
+            v["lang"] = json!(sys::lang());
+            let h = *s.last_fg.lock().unwrap();
+            v["app"] = match win::foreground() {
+                Some(f) if f.pid == std::process::id() => s.last_sys.lock().unwrap()["app"].clone(),
+                Some(f) if !matches!(f.class.as_str(), "Progman" | "WorkerW") && h != 0 => json!(app_title(&a, h)),
+                _ => json!(""),
+            };
+            if *s.last_sys.lock().unwrap() != v { *s.last_sys.lock().unwrap() = v.clone(); let _ = a.emit_to("bar", "sys", v); }
+        }
+    });
+
     // 4) Напоминания о планах, обои, автообновление
     let a = app.clone();
     std::thread::spawn(move || {
@@ -1143,7 +1299,7 @@ fn runs(it: &Value, w: &win::Win, exe: &str, targets: &mut HashMap<String, Strin
     if it["builtin"] == "files" { return w.class == "CabinetWClass"; }
     if it["builtin"] == "wsettings" { return w.class == "ApplicationFrameWindow" && matches!(w.title.as_str(), "Параметры" | "Settings" | "Sätted"); }
     if !it["builtin"].is_null() { return false; }
-    if it["kind"] == "uwp" { return w.class == "ApplicationFrameWindow" && it["name"].as_str().map(|n| !n.is_empty() && w.title.contains(n)).unwrap_or(false); }
+    if it["kind"] == "uwp" { return if w.class == "ApplicationFrameWindow" { it["name"].as_str().map(|n| !n.is_empty() && w.title.contains(n)).unwrap_or(false) } else { it["exe"].as_str().map(|e| exe.contains("\\windowsapps\\") && exe.ends_with(e)).unwrap_or(false) }; }
     let Some(p) = it["path"].as_str() else { return false };
     if exe.is_empty() { return false; }
     let t = targets.entry(p.to_string()).or_insert_with(|| {
@@ -1158,6 +1314,67 @@ fn runs(it: &Value, w: &win::Win, exe: &str, targets: &mut HashMap<String, Strin
         None => false,
     }
 }
+
+/// Открытая программа → значок для панели (имя, картинка, как её запускать)
+fn opened_item(s: &St, w: &win::Win, exe: &str) -> Option<Value> {
+    if w.class == "ApplicationFrameWindow" {
+        let apps = s.apps.lock().unwrap();
+        let a = apps.iter().filter(|a| a["kind"] == "uwp" && a["name"].as_str().map(|n| n.len() > 2 && w.title.contains(n)).unwrap_or(false)).max_by_key(|a| a["name"].as_str().map(|n| n.len()).unwrap_or(0))?;
+        return Some(json!({ "id": format!("r-{}", a["id"].as_str().unwrap_or("")), "name": a["name"], "kind": "uwp", "launch": a["launch"], "icon": a["iconFile"].as_str().map(|f| format!("{}?v=1", asset_url(Path::new(f)))) }));
+    }
+    if exe.is_empty() || w.class == "CabinetWClass" || exe.contains("\\windows\\") { return None; }
+    let id = format!("r-{:x}", exe.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)));
+    if let Some(o) = s.opened.lock().unwrap().iter().find(|x| x["id"] == json!(id)) { return Some(o.clone()); }
+    let icon = icon_for(s, &id, exe, exe, 0);
+    let name = win::exe_name(exe);
+    // программа из Microsoft Store: запускать её надо через меню «Пуск», а не по файлу
+    if exe.contains("\\windowsapps\\") {
+        let apps = s.apps.lock().unwrap();
+        if let Some(a) = apps.iter().find(|a| a["kind"] == "uwp" && a["name"].as_str().map(|n| n.eq_ignore_ascii_case(&name) || w.title.contains(n)).unwrap_or(false)) {
+            let file = format!("\\{}", exe.rsplit('\\').next().unwrap_or(""));
+            return Some(json!({ "id": id, "name": a["name"], "kind": "uwp", "launch": a["launch"], "exe": file, "icon": a["iconFile"].as_str().map(|f| format!("{}?v=1", asset_url(Path::new(f)))).or(icon) }));
+        }
+    }
+    Some(json!({ "id": id, "name": name, "path": exe, "args": null, "icon": icon }))
+}
+fn pin_opened(app: &AppHandle, id: &str, to: Option<usize>) {
+    let s = st(app);
+    let Some(mut it) = s.opened.lock().unwrap().iter().find(|x| x["id"] == json!(id)).cloned() else { return };
+    s.opened.lock().unwrap().retain(|x| x["id"] != json!(id));
+    let nid = defaults::uid("a");
+    { let mut r = s.run.lock().unwrap(); if let Some(h) = r.remove(id) { r.insert(nid.clone(), h); } }
+    // Discord и похожие живут в папке с номером версии — закрепляем их запускатор, а не файл, который исчезнет после обновления
+    if let Some(p) = it["path"].as_str().map(PathBuf::from) {
+        if let (Some(dir), Some(f)) = (p.parent(), p.file_name()) {
+            let up = dir.parent().map(|d| d.join("Update.exe")).filter(|u| u.exists());
+            if dir.file_name().map(|d| d.to_string_lossy().to_lowercase().starts_with("app-")).unwrap_or(false) { if let Some(u) = up { it["args"] = json!(["--processStart", f.to_string_lossy()]); it["path"] = json!(u.to_string_lossy()); } }
+        }
+    }
+    it["id"] = json!(nid);
+    {
+        let mut c = s.cfg.lock().unwrap();
+        let items = c["dock"]["items"].as_array_mut().unwrap();
+        let at = to.unwrap_or_else(|| items.iter().position(|x| x["builtin"] == "wsettings" || x["builtin"] == "settings").unwrap_or(items.len())).min(items.len());
+        items.insert(at, it);
+    }
+    save(&s);
+    let open = s.opened.lock().unwrap().clone();
+    let _ = app.emit_to("dock", "dock:open", open);
+    broadcast_cfg(app);
+}
+/// Как называется программа, чьё окно сейчас впереди
+fn app_title(app: &AppHandle, h: isize) -> String {
+    let s = st(app);
+    let id = s.run.lock().unwrap().iter().find(|(_, v)| **v == h).map(|(k, _)| k.clone());
+    if let Some(id) = id {
+        let find = |a: &[Value]| a.iter().find(|x| x["id"] == json!(id)).and_then(|x| x["name"].as_str().map(String::from));
+        if let Some(n) = find(&s.opened.lock().unwrap()) { return n; }
+        if let Some(n) = s.cfg.lock().unwrap()["dock"]["items"].as_array().and_then(|a| find(a)) { return n; }
+    }
+    win::window_title(h)
+}
+#[tauri::command]
+fn dock_pin(app: AppHandle, id: String, to: Option<usize>) { pin_opened(&app, &id, to); }
 
 fn check_events(app: &AppHandle) {
     let s = st(app);
@@ -1285,6 +1502,7 @@ fn main() {
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
                 fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
                 back: Mutex::new(Back::default()), run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
+                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), area_on: AtomicBool::new(true), peek: Mutex::new(None), bar_open: AtomicBool::new(false),
             });
             app.manage(state.clone());
             save(&state);
@@ -1320,13 +1538,13 @@ fn main() {
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
-            dock_backdrop, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+            dock_backdrop, dock_pin, bar_open, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
         .expect("GlassDesk: не удалось запуститься")
         .run(|app, e| match e {
             RunEvent::ExitRequested { api, code, .. } => { if code.is_none() && !st(app).quitting.load(SeqCst) { api.prevent_exit(); } }
-            RunEvent::Exit => { let s = st(app); if s.taskbar_hidden.load(SeqCst) { win::taskbar(true); } }
+            RunEvent::Exit => { let s = st(app); if s.area_on.swap(false, SeqCst) { restore_area(app); } }
             _ => {}
         });
 }

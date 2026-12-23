@@ -144,8 +144,13 @@ View.dock = () => {
     ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
     ${row('Корзина', sw('dock.showTrash', 'Корзина'))}
     ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'Вернётся сама, когда выключишь это или закроешь GlassDesk')}</div>
-  <h3>Программы</h3><div class="box apps">${d.items.map((it, i) => `<div class="ap" draggable="true" data-id="${esc(it.id)}" data-i="${i}" title="${esc(it.path || it.name)}"><div class="im">${iconOf(it)}</div><span>${esc(it.name)}</span>${it.builtin === 'settings' ? '' : `<button class="rm" data-rm="${esc(it.id)}" title="Убрать">${ln('close', 13)}</button>`}</div>`).join('')}<button class="ap add" data-act="dockPick"><div class="im">${ln('plus', 20)}</div><span>Добавить</span></button></div>
-  <p class="note">Перетащи, чтобы поменять порядок. Точка под значком значит, что программа открыта: клик покажет её окно, ещё один клик свернёт.</p>`;
+  <h3>Полоска сверху</h3><div class="box">
+    ${row('Показывать полоску', sw('bar.enabled', 'Показывать полоску'), 'Заряд, громкость, яркость, Bluetooth, Wi-Fi и часы. В играх на весь экран прячется')}
+    ${row('Проценты рядом со значками', sw('bar.percent', 'Проценты рядом со значками'))}
+    ${row('Название открытой программы', sw('bar.app', 'Название открытой программы'))}
+    ${row('Язык клавиатуры', sw('bar.lang', 'Язык клавиатуры'))}</div>
+  <h3>Закреплённые программы</h3><div class="box apps">${d.items.map((it, i) => `<div class="ap" draggable="true" data-id="${esc(it.id)}" data-i="${i}" title="${esc(it.path || it.name)}"><div class="im">${iconOf(it)}</div><span>${esc(it.name)}</span>${it.builtin === 'settings' ? '' : `<button class="rm" data-rm="${esc(it.id)}" title="Убрать">${ln('close', 13)}</button>`}</div>`).join('')}<button class="ap add" data-act="dockPick"><div class="im">${ln('plus', 20)}</div><span>Добавить</span></button></div>
+  <p class="note">Открытые программы сами появляются на панели справа от черты. Чтобы закрепить, нажми на значок правой кнопкой или перетащи его к остальным. Точка под значком значит, что программа открыта: клик покажет её окно, ещё один клик свернёт.</p>`;
 };
 
 /* ---------- Снег и эффекты ---------- */

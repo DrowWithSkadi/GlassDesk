@@ -1,8 +1,8 @@
 {
-  "version": "2.5.3",
-  "notes": "Панель больше не прячется из-за невидимых накладок вроде NVIDIA. Короче подписи у музыки и таймеров.",
+  "version": "2.6.0",
+  "notes": "Полоска сверху: заряд, громкость, яркость, Bluetooth, Wi-Fi. Программы можно закреплять на панели. Убрана полоса под развёрнутыми окнами.",
   "exe": "GlassDesk.exe",
-  "sha256": "a2c29fa56569f544a3162cfdd3a4f238ef7918564e409b946a65e5ab02f9a926",
+  "sha256": "a504d20d84e451d475f5f43012d563f854653e4febf5050721401ec04ee86b50",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"
