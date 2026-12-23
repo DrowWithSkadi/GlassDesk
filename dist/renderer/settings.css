@@ -201,3 +201,5 @@ summary:hover { color: var(--fg); }
 
 @media (max-width: 900px) { .quick, .picks { grid-template-columns: repeat(2, 1fr); } .fxs { grid-template-columns: 1fr; } .main { padding-inline: 18px; } input[type=range] { width: 160px; } }
 #findIc { display: grid; }
+.tb-title { display: flex; align-items: center; gap: 9px; }
+.mini nav a { gap: 0; } .mini .edit-btn { gap: 0; }

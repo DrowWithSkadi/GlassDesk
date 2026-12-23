@@ -77,3 +77,4 @@ button { font-family: inherit; }
   box-shadow: inset 0 0 0 .6px rgba(255, 255, 255, calc(var(--shine) * .26)), inset 1.2px 1.5px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .9)), inset -1px -1.3px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .5)); }
 .lens-edge .g-shine::before { opacity: .35; }
 .g-svg { position: absolute; width: 0; height: 0; pointer-events: none; overflow: hidden; }
+.li { flex: none; display: block; }

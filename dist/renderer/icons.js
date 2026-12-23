@@ -86,8 +86,7 @@ const Icons = (() => {
     switch (kind) {
       case 'files': return tile(id, '#8fc4ea', '#3f7fb8',
         `<path d="M24 36a6 6 0 0 1 6-6h12.500l6.500 7H70a6 6 0 0 1 6 6v5H24z" fill="#fff" opacity=".55"/><rect x="22" y="43" width="56" height="31" rx="6.500" fill="#fff"/>`);
-      case 'settings': return tile(id, '#e9f3fc', '#a9c9e4', // GlassDesk: снежинка
-        `<g fill="none" stroke="#2b4f73" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M50 23v54M26.600 36.500l46.800 27M73.400 36.500l-46.800 27"/><path d="m42.500 28.500 7.500 6.500 7.500-6.500M42.500 71.500l7.500-6.500 7.500 6.500M27.600 46.700l9.400-3.300-1.900-9.800M64.900 66.400 63 56.600l9.400-3.300M27.600 53.300l9.400 3.300-1.900 9.800M64.900 33.600 63 43.400l9.400 3.300" stroke-width="4"/></g>`);
+      case 'settings': return '<img src="../assets/icon.png" alt="" draggable="false">'; // сам GlassDesk
       case 'wsettings': return tile(id, '#5d6b7c', '#2a3340', G('<path d="M26 36h26M68 36h6M26 64h6M48 64h26"/><circle cx="60" cy="36" r="7.500"/><circle cx="40" cy="64" r="7.500"/>'));
       case 'trash': return tile(id, '#5d6b7c', '#2a3340', G('<path d="M28 35h44M43 35v-7h14v7M34 35l3 38h26l3-38M45.500 46v16M54.500 46v16"/>', 5));
       case 'library': return tile(id, '#3b4654', '#1a212b',

@@ -1,6 +1,6 @@
 [package]
 name = "glassdesk"
-version = "2.5.1"
+version = "2.5.2"
 edition = "2021"
 description = "GlassDesk — рабочий стол Windows в стиле iOS"
 

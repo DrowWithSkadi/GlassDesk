@@ -311,6 +311,8 @@ pub fn exe_of(pid: u32) -> String {
         if ok { String::from_utf16_lossy(&buf[..n as usize]).to_lowercase() } else { String::new() }
     }
 }
+/// Иконка программы сменилась — просим Проводник обновить ярлыки
+pub fn refresh_icons() { unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None); } }
 pub fn fg_hwnd() -> isize { unsafe { GetForegroundWindow().0 as isize } }
 /// Как на панели задач: окно свёрнуто или позади — показать, уже впереди — свернуть
 pub fn toggle_window(raw: isize, front: bool) {

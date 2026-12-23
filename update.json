@@ -1,8 +1,8 @@
 {
-  "version": "2.5.1",
-  "notes": "Новый дизайн настроек, снег по скруглению, панель показывает настоящее окно под собой, чёткие значки, точки открытых программ, меню виджета по правому клику.",
+  "version": "2.5.2",
+  "notes": "Новая иконка: гора и луна. Исправлены значки в свёрнутом меню настроек.",
   "exe": "GlassDesk.exe",
-  "sha256": "2c370d37f0a7d7f2fc9fc995ce598c21cb257fdd02b8dbafb8eb646719ade7aa",
+  "sha256": "022002d20f7ec9559308429708f4f76dff49fbd77d55b2a962bff4ef7cc6e053",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"

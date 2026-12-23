@@ -1270,7 +1270,8 @@ fn main() {
             let _ = std::fs::create_dir_all(&data);
             // иконка для уведомлений
             let icon_path = data.join("icon.png");
-            if !icon_path.exists() { let _ = std::fs::write(&icon_path, include_bytes!("../icons/128x128.png")); }
+            let png: &[u8] = include_bytes!("../icons/128x128.png");
+            if std::fs::read(&icon_path).map(|b| b != png).unwrap_or(true) { let _ = std::fs::write(&icon_path, png); win::refresh_icons(); }
             win::register_aumid(AUMID, &icon_path);
 
             let wa = work_area_logical(&h);
