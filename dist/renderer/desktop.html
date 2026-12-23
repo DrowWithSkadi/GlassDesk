@@ -112,7 +112,7 @@
       // при запуске виджеты появляются волной слева направо и сверху вниз, новые — сразу
       const wait = booting ? Math.round(120 + card.offsetLeft * 0.16 + card.offsetTop * 0.28) : 0;
       if (booting) card.style.setProperty('--in', wait + 'ms');
-      card._snow = performance.now() + (GD.cfg.effects.appear ? wait + 480 : 0); // снег ложится, когда виджет уже на месте
+      card._snow = performance.now() + wait + 480; // снег ложится, когда виджет уже на месте
       requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('in')));
       setTimeout(() => card.classList.add('rest'), 1600);
     }

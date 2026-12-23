@@ -33,6 +33,22 @@ pub fn pin_to_desktop(h: HWND) {
     }
 }
 
+/// Окно с виджетами всегда остаётся под всеми окнами. Клик по виджету делает его активным, и Windows хочет поднять его
+/// наверх — перехватываем это и оставляем внизу. В режиме правки (FREE) поднимать можно.
+pub static DESK_FREE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn keep_at_bottom(h: HWND) {
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM, _id: usize, _d: usize) -> LRESULT {
+        if m == WM_WINDOWPOSCHANGING && l.0 != 0 && !DESK_FREE.load(std::sync::atomic::Ordering::SeqCst) {
+            let p = &mut *(l.0 as *mut WINDOWPOS);
+            p.hwndInsertAfter = HWND_BOTTOM;
+            p.flags &= !SWP_NOZORDER;
+        }
+        DefSubclassProc(h, m, w, l)
+    }
+    unsafe { let _ = SetWindowSubclass(h, Some(proc_), 0x6D1, 0); }
+}
+
 pub fn send_bottom(h: HWND) {
     unsafe { let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
 }

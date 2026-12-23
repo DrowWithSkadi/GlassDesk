@@ -27,7 +27,8 @@
 
   /* Окошко управления */
   .p { position: absolute; top: calc(var(--bh) + 8px); right: 10px; width: 344px; padding: 12px; border-radius: 22px; color: #fff; background: rgba(26, 31, 41, .96); box-shadow: inset 0 0 0 .7px rgba(255, 255, 255, .16), 0 18px 44px -10px rgba(0, 0, 0, .55); display: none; }
-  .open .p { display: grid; gap: 10px; animation: in .22s var(--ease); }
+  .p.m { left: 10px; right: auto; width: 232px; } .m .t.sure { background: rgba(255, 105, 97, .26); } .m .t.sure .c { background: #ff6961; color: #1a0d0c; }
+  .open .p:not(.m), .pw .p.m { display: grid; gap: 10px; animation: in .22s var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(-8px); } }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .t { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 0; border-radius: 15px; background: rgba(255, 255, 255, .08); color: #fff; font: inherit; text-align: left; }
@@ -48,11 +49,16 @@
 </head>
 <body>
   <div id="bar"><div id="bg"><i class="wall-align"></i></div>
-    <span id="app"></span><span class="sp"></span>
+    <button class="b" id="pw" title="Выключить, перезагрузить, спящий режим"></button><span id="app"></span><span class="sp"></span>
     <button class="b" id="lang" title="Сменить язык"></button>
     <button class="b" id="wifi"></button><button class="b" id="bt"></button>
     <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
     <button class="b" id="clock"></button>
+  </div>
+  <div class="p m" id="m">
+    <button class="t" data-pw="sleep"><span class="c"></span><div><b>Спящий режим</b></div></button>
+    <button class="t" data-pw="restart"><span class="c"></span><div><b>Перезагрузить</b></div></button>
+    <button class="t" data-pw="off"><span class="c"></span><div><b>Выключить</b></div></button>
   </div>
   <div class="p" id="p">
     <div class="two">
@@ -105,14 +111,20 @@
       if (s.bat) { put(ba.querySelector('.c'), ln('power', 18)); put(ba.querySelector('b'), `Батарея: ${s.bat.pct}%`); sub(ba, s.bat.ac ? (s.bat.pct >= 100 ? 'Заряжена' : 'Подключена к сети') : s.bat.left ? `Хватит примерно на ${mins(s.bat.left)}` : 'Работает от батареи'); }
       hits();
     }
+    /* Питание: выключение и перезагрузка — со второго нажатия, чтобы не сработало случайно */
+    let pw = false, sure = null, sureT = 0;
+    const PW = { sleep: 'Спящий режим', restart: 'Перезагрузить', off: 'Выключить' }, pbtn = (k) => document.querySelector(`[data-pw="${k}"]`);
+    function ask(k) { clearTimeout(sureT); sure = k; for (const x in PW) { const n = pbtn(x); n.classList.toggle('sure', x === k); n.querySelector('b').textContent = x === k ? 'Точно? Ещё раз' : PW[x]; } if (k) sureT = setTimeout(() => ask(null), 4000); }
+    async function menu(v) { if (v === pw) return; if (v) await toggle(false); pw = v; body.classList.toggle('pw', v); $('pw').classList.toggle('on', v); ask(null); hs = ''; api.barOpen(v); hits(); setTimeout(hits, 260); }
     let hs = '';
     function hits() {
       if (!api.setHitRects) return;
-      const r = $('p').getBoundingClientRect(), a = [{ x: 0, y: 0, w: innerWidth, h: 32 }]; if (open) a.push({ x: Math.floor(r.x), y: Math.floor(r.y) - 8, w: Math.ceil(r.width), h: Math.ceil(r.height) + 8 }); const k = JSON.stringify(a);
+      const r = $('p').getBoundingClientRect(), a = [{ x: 0, y: 0, w: innerWidth, h: 32 }]; if (pw) { const q = $('m').getBoundingClientRect(); a.push({ x: Math.floor(q.x), y: Math.floor(q.y) - 8, w: Math.ceil(q.width), h: Math.ceil(q.height) + 8 }); } if (open) a.push({ x: Math.floor(r.x), y: Math.floor(r.y) - 8, w: Math.ceil(r.width), h: Math.ceil(r.height) + 8 }); const k = JSON.stringify(a);
       if (k !== hs) { hs = k; api.setHitRects(a); }
     }
     async function toggle(v) {
       if (v === open) return;
+      if (v) await menu(false);
       open = v;
       if (v) { hs = ''; body.classList.add('open'); draw(); await api.barOpen(true); setTimeout(hits, 60); setTimeout(hits, 300); }
       else { body.classList.remove('open'); api.barOpen(false); hits(); }
@@ -143,11 +155,14 @@
     $('tBat').onclick = () => { toggle(false); api.sysDo('power'); };
     $('tBell').onclick = () => { toggle(false); api.sysDo('notify'); };
     $('tTray').onclick = () => { toggle(false); api.sysDo('peek'); };
+    $('pw').onclick = () => menu(!pw);
+    for (const k in PW) pbtn(k).onclick = () => { if (k !== 'sleep' && sure !== k) return ask(k); menu(false); api.sysDo('pw:' + k); };
+    put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
     put($('tBell').querySelector('.c'), ln('bell', 18)); put($('tTray').querySelector('.c'), ln('tray', 18));
     addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') toggle(false); });
-    api.on('bar:close', () => toggle(false));
-    api.on('bar:vis', (v) => { if (!v) toggle(false); body.classList.toggle('vis', v); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggle(false); menu(false); } });
+    api.on('bar:close', () => { toggle(false); menu(false); });
+    api.on('bar:vis', (v) => { if (!v) { toggle(false); menu(false); } body.classList.toggle('vis', v); });
     hits();
     api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; draw(); });
     GD.on('config', draw);

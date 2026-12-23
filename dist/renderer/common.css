@@ -71,7 +71,7 @@ button { font-family: inherit; }
 .g-rim { position: absolute; inset: -60px; background-image: var(--wall); background-repeat: no-repeat; }
 /* Стекло Apple: середина прозрачная и чуть темнее, линза, лёгкое размытие и блик — только тонкая полоса по краю */
 .lens-edge .g-rimbox { display: block; }
-.lens-edge .g-bg { filter: blur(var(--blur)) saturate(var(--sat)); }
+.lens-edge .g-rim, .lens-edge .g-bg { filter: blur(var(--blur)) saturate(var(--sat)); }
 .lens-edge.st-clear .g-tint { background: linear-gradient(rgba(0, 0, 0, var(--shade, .22)), rgba(0, 0, 0, var(--shade, .22))), rgba(var(--tintc), var(--tint)); }
 .lens-edge .g-shine { background: none;
   box-shadow: inset 0 0 0 .6px rgba(255, 255, 255, calc(var(--shine) * .26)), inset 1.2px 1.5px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .9)), inset -1px -1.3px 1px -1px rgba(255, 255, 255, calc(var(--shine) * .5)); }

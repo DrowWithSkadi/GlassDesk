@@ -145,3 +145,37 @@ pub fn win_key(k: Option<u16>) {
     unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32); }
 }
 #[allow(dead_code)] fn _keep(x: &impl Interface) -> bool { x.as_raw().is_null() }
+
+/* ---------------- Питание ---------------- */
+fn shutdown_right() {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::*;
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut t = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut t).is_err() { return; }
+        let mut p = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        p.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        if LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut p.Privileges[0].Luid).is_ok() { let _ = AdjustTokenPrivileges(t, false, Some(&p), 0, None, None); }
+        let _ = CloseHandle(t);
+    }
+}
+/// Выключить или перезагрузить — как из меню «Пуск»: программы успеют спросить про несохранённое
+pub fn power_off(restart: bool) {
+    let exe = format!("{}\\System32\\shutdown.exe", std::env::var("SystemRoot").unwrap_or("C:\\Windows".into()));
+    crate::win::spawn_detached(&exe, &[if restart { "/r" } else { "/s" }.into(), "/t".into(), "0".into()]);
+}
+/// Сон. Старые ноутбуки засыпают по команде, а новые (Modern Standby) — когда гаснет экран. Возвращает false, если сна нет
+pub fn sleep(any_window: isize) -> bool {
+    use windows::Win32::System::Power::*;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    shutdown_right();
+    let mut c = SYSTEM_POWER_CAPABILITIES::default();
+    unsafe {
+        let known = GetPwrCapabilities(&mut c);
+        if known && c.AoAc && any_window != 0 { return PostMessageW(Some(crate::win::hwnd_from(any_window)), WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2)).is_ok(); }
+        if !known || c.SystemS3 || c.SystemS1 || c.SystemS2 { return SetSuspendState(false, false, false); }
+        if c.SystemS4 && c.HiberFilePresent { return SetSuspendState(true, false, false); }
+        false
+    }
+}

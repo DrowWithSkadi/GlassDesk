@@ -6,7 +6,7 @@ const FX = (() => {
   let cfg = {};
   let getRects = () => [];
   const st = { snow: [], rain: [], stars: [], dust: [], shoot: [], piles: new Map() };
-  let fogImg = null, auroraCv = null, auroraCtx = null;
+  let fogImg = null;
 
   const rnd = (a, b) => a + Math.random() * (b - a);
   const on = (k) => !!cfg[k];
@@ -75,7 +75,7 @@ const FX = (() => {
     p.empty = false;
     const up = pts.map(([a, b, nx, ny, t]) => [a + nx * t, b + ny * t]);
     // снизу снег чуть заходит на стекло мягкой волной
-    const lo = pts.map(([a, b, nx, ny, t]) => { const s = Math.min(1, t / 4) * (1.5 + 0.9 * Math.sin(a * 0.045 + p.seed) + 0.5 * Math.sin(a * 0.11 + p.seed * 2)); return [a - nx * s, b - ny * s]; });
+    const lo = pts.map(([a, b, nx, ny, t]) => { const s = Math.min(1, t / 4) * Math.min(1, 1.15 - Math.abs(nx) * 1.1) * (1.5 + 0.9 * Math.sin(a * 0.045 + p.seed) + 0.5 * Math.sin(a * 0.11 + p.seed * 2)); return [a - nx * s, b - ny * s]; });
     const curve = (q, first) => { first ? x.moveTo(q[0][0], q[0][1]) : x.lineTo(q[0][0], q[0][1]); for (let k = 1; k < q.length - 1; k++) x.quadraticCurveTo(q[k][0], q[k][1], (q[k][0] + q[k + 1][0]) / 2, (q[k][1] + q[k + 1][1]) / 2); x.lineTo(q[q.length - 1][0], q[q.length - 1][1]); };
     const body = () => { x.beginPath(); curve(up, true); curve([...lo].reverse(), false); x.closePath(); };
     x.save(); x.shadowColor = 'rgba(12,22,44,0.34)'; x.shadowBlur = 5 * dpr; x.shadowOffsetY = 2 * dpr; body(); x.fillStyle = '#e9f0fb'; x.fill(); x.restore();
@@ -189,8 +189,11 @@ const FX = (() => {
   };
   function setState(s, name) { s.st = name; s.t = 0; if (name !== 'chase') s.running = false; }
 
+  // над виджетом должно хватать места: у самого верха экрана Снежку тесно, туда он сам не ходит
+  const roomy = (p) => p.r.y >= 76;
+  const spots = () => { const l = [...st.piles.values()].filter((p) => p.r && p.r.w >= 120), g = l.filter(roomy); return g.length ? g : l; };
   function spawnMan() {
-    const list = [...st.piles.values()].filter((p) => p.r && p.r.w > 120);
+    const list = spots();
     if (!list.length) return null;
     list.sort((a, b) => snowiest(b).h - snowiest(a).h);
     const p = list[0], [a, b] = walk(p);
@@ -232,12 +235,17 @@ const FX = (() => {
     return best || { x: s.x, h: 0 };
   }
   function think(s, p) {
+    // закинули на верхний виджет — сразу уходит туда, где просторно
+    if (!roomy(p)) {
+      const to = spots().filter((q) => q !== p && roomy(q)).sort((q, w) => Math.hypot(q.r.x - p.r.x, q.r.y - p.r.y) - Math.hypot(w.r.x - p.r.x, w.r.y - p.r.y))[0];
+      if (to) { const [qa, qb] = walk(to); startJump(s, to, clamp(s.x, qa, qb)); return; }
+    }
     const sn = workSpot(s, p), [a, b] = walk(p);
     // на другом виджете намного больше снега — сначала туда
     if (++s.cycles > 3) {
       s.cycles = 0;
       const here = snowiest(p).h;
-      for (const q of st.piles.values()) { if (q !== p && q.r && q.r.w >= 120) { const v = snowiest(q); if (v.h > here + 5) { const [qa, qb] = walk(q); startJump(s, q, clamp(v.x, qa, qb)); return; } } }
+      for (const q of spots()) { if (q !== p) { const v = snowiest(q); if (v.h > here + 5) { const [qa, qb] = walk(q); startJump(s, q, clamp(v.x, qa, qb)); return; } } }
     }
     if (sn.h > 2.4) {
       // кидаем снег к ближнему краю: стоим так, чтобы край был за спиной
@@ -251,8 +259,8 @@ const FX = (() => {
     }
     // здесь чисто — ищем виджет, где снега больше всего (ближе — лучше)
     let best = null, score = 0;
-    for (const q of st.piles.values()) {
-      if (!q.r || q === p || q.r.w < 120) continue;
+    for (const q of spots()) {
+      if (q === p) continue;
       const v = snowiest(q);
       if (v.h < 4.5) continue;
       const sc = v.h / (1 + Math.hypot(q.r.x - p.r.x, q.r.y - p.r.y) / 900);
@@ -290,6 +298,11 @@ const FX = (() => {
     s.carry = 0;
   }
 
+  function scare(s) {
+    s.petT = 0; s.grabT = 0; s.grabCool = 90; s.carry = 0; s.z = 0; s.idle = 0; s.hop = 0; s.scLand = 0; s.sneak = 0; s.scareCool = performance.now() + 5000;
+    if (Math.abs(SM.mouse.x - s.x) > 2) s.after = SM.mouse.x > s.x ? 1 : -1; // отпрыгнет и обернётся
+    setState(s, 'scare'); say(s, 'Ай!', 45); puff(s.x, s.y, 4);
+  }
   function updateMan(dt, t) {
     let s = SM.s;
     if (!s) { if (!SM.greeted || Math.random() < 0.02 * dt) s = SM.s = spawnMan(); if (!s) return; }
@@ -307,10 +320,14 @@ const FX = (() => {
     if (s.dizzy > 0) s.dizzy -= dt;
     // взгляд на курсор
     const m = SM.mouse, near = t - m.t < 1500 ? Math.hypot(m.x - s.x, m.y - (s.y - 22)) : 1e9;
-    const wantLook = near < 140 ? clamp((m.x - s.x) / 60, -1, 1) * s.dir : (s.st === 'idle' ? Math.sin(t * 0.0009) * 0.8 : 0);
+    // видит только то, что перед ним (или прямо над ним); на то, что за спиной, не реагирует
+    const inFront = (m.x - s.x) * s.dir > -6 * SC;
+    if (near < 320 && inFront) s.seenT = t;
+    const sees = t - (s.seenT ?? -1e9) < 500;
+    const wantLook = sees && near < 140 ? clamp((m.x - s.x) / 60, -1, 1) * s.dir : (s.st === 'idle' ? Math.sin(t * 0.0009) * 0.8 : 0);
     s.look = lerp(s.look, wantLook, 0.15);
-    s.lookY = lerp(s.lookY, near < 140 ? clamp((m.y - (s.y - 24)) / 60, -1, 1) : (s.st === 'idle' && Math.sin(t * 0.0005) > 0.85 ? -1 : 0), 0.12);
-    s.happy = lerp(s.happy, near < 70 || ['boop', 'flip', 'chase', 'pet', 'hang'].includes(s.st) ? 1 : 0, 0.12);
+    s.lookY = lerp(s.lookY, sees && near < 140 ? clamp((m.y - (s.y - 24)) / 60, -1, 1) : (s.st === 'idle' && Math.sin(t * 0.0005) > 0.85 ? -1 : 0), 0.12);
+    s.happy = lerp(s.happy, (sees && near < 70) || ['boop', 'flip', 'chase', 'pet', 'hang'].includes(s.st) ? 1 : 0, 0.12);
 
     const A0 = 1.33; // лопата в руке при ходьбе (опирается на неё)
 
@@ -325,14 +342,21 @@ const FX = (() => {
       // курсор чуть-чуть над головой и задержался — подпрыгивает и хватается
       if (s.grabCool > 0) s.grabCool -= dt;
       s.grabT = above && s.st !== 'pet' && !(s.grabCool > 0) ? (s.grabT || 0) + dt : Math.max(0, (s.grabT || 0) - dt * 2);
+      // подкрались со спины: если курсор влетел быстро — пугается сразу, если медленно — можно ткнуть и напугать
+      const touch = dBody < Rb + 7 && t - m.t < 400;
+      if (!touch) s.sneak = sees ? 0 : 1;
+      if (touch && s.sneak && t > (s.scareCool || 0)) {
+        const h = (m.hist || []).filter((q) => m.mt - q[0] < 160), v = h.length > 1 ? Math.hypot(m.x - h[0][1], m.y - h[0][2]) / Math.max(16, m.mt - h[0][0]) : 0;
+        if (v > 0.55) { scare(s); return; }
+      }
       // водят прямо по нему — его гладят
-      s.petT = dBody < Rb + 3 && moving ? Math.min(14, (s.petT || 0) + dt) : Math.max(0, (s.petT || 0) - dt * (dBody < Rb + 3 ? 0.4 : 1.5));
+      s.petT = dBody < Rb + 3 && moving && !s.sneak ? Math.min(14, (s.petT || 0) + dt) : Math.max(0, (s.petT || 0) - dt * (dBody < Rb + 3 ? 0.4 : 1.5));
       if (s.grabT > 10 && s.st !== 'reach') { setState(s, 'reach'); s.carry = 0; }
       else if (s.petT > 5 && s.st !== 'pet' && s.st !== 'reach') { setState(s, 'pet'); s.carry = 0; }
       else if (s.st !== 'pet' && s.st !== 'reach' && !(s.st === 'shovel' && s.t > 24 && s.t < 31)) {
         // мышка рядом с его виджетом — бежит за ней по сугробу
         const r = p.r, [a, b] = walk(p);
-        const zone = moving && m.x > r.x - 30 && m.x < r.x + r.w + 30 && m.y > r.y - 130 && m.y < r.y + 70 && dBody > Rb + 6;
+        const zone = moving && sees && m.x > r.x - 30 && m.x < r.x + r.w + 30 && m.y > r.y - 130 && m.y < r.y + 70 && dBody > Rb + 6;
         if (zone && Math.abs(clamp(m.x, a, b) - s.x) > 26) { if (s.st !== 'chase') { setState(s, 'chase'); s.carry = 0; s.scooped = s.flung = false; } }
       }
     }
@@ -376,7 +400,7 @@ const FX = (() => {
         s.lean = Math.sin(s.t * 1.4) * 0.05;
         if (u < 1) s.hop = Math.sin(u * Math.PI) * 22;
         else {
-          if (!s.scLand) { s.scLand = 1; s.hop = 0; s.sq = 0.24; puff(s.x, s.y, 6); }
+          if (!s.scLand) { s.scLand = 1; s.hop = 0; if (s.after) { s.dir = s.after; s.after = 0; s.seenT = t; } s.sq = 0.24; puff(s.x, s.y, 6); }
           if (s.t > 62) { s.scLand = 0; s.lean = 0; if (p) think(s, p); else setState(s, 'ground'); }
         }
         break;
@@ -387,7 +411,7 @@ const FX = (() => {
         if (s.t > 40) {
           // с земли запрыгивает на ближайший виджет
           let best = null, bd = 1e9;
-          for (const q of st.piles.values()) { if (!q.r || q.r.w < 120) continue; const [a, b] = walk(q); const x = clamp(s.x, a, b); const dd = Math.hypot(x - s.x, surf(q, x) - s.y); if (dd < bd) { bd = dd; best = { q, x }; } }
+          for (const q of spots()) { const [a, b] = walk(q); const x = clamp(s.x, a, b); const dd = Math.hypot(x - s.x, surf(q, x) - s.y); if (dd < bd) { bd = dd; best = { q, x }; } }
           if (best) startJump(s, best.q, best.x); else s.t = 0;
         }
         break;
@@ -499,7 +523,7 @@ const FX = (() => {
         s.A = lerp(s.A, A0 + 0.12, 0.08); s.lean = lerp(s.lean, 0, 0.1);
         s.idle += dt;
         if (s.idle > 900) s.z += dt; else s.z = 0;
-        if (near < 120) s.idle = 0;
+        if (sees && near < 120) s.idle = 0;
         if (s.t > 50 && p) { const sn = snowiest(p); if (sn.h > 3.2 || Math.random() < 0.01 * dt) { s.z = 0; think(s, p); } }
         break;
       }
@@ -507,6 +531,8 @@ const FX = (() => {
     if (s.wave > 0) s.wave -= dt;
     if (s.sayT > 0) s.sayT -= dt;
     if (!['boop', 'flip', 'scare'].includes(s.st)) s.hop = 0;
+
+    if (s.hop) s.hop = Math.min(s.hop, Math.max(4, s.y - 62)); // не бьётся головой о край экрана
 
     // летящий снег
     for (const q of SM.parts) {
@@ -866,9 +892,8 @@ const FX = (() => {
       // курсор резко подлетел и сразу клик — пугается
       const hs = (SM.mouse.hist || []).filter((q) => performance.now() - q[0] < 230);
       const fast = hs.length > 1 && Math.hypot(e.clientX - hs[0][1], e.clientY - hs[0][2]) > 170;
-      if (fast && !['fall', 'drag', 'air', 'jump', 'flip', 'scare', 'crouch'].includes(s.st)) {
-        s.petT = 0; s.grabT = 0; s.grabCool = 90; s.carry = 0; s.z = 0; s.idle = 0; s.hop = 0; s.scLand = 0;
-        setState(s, 'scare'); say(s, 'Ай!', 45); puff(s.x, s.y, 4); SM.eatUp = true; return;
+      if ((fast || s.sneak) && !['fall', 'drag', 'air', 'jump', 'flip', 'scare', 'crouch'].includes(s.st)) {
+        scare(s); SM.eatUp = true; return;
       }
       SM.drag = { x: e.clientX, y: e.clientY, dx: e.clientX - s.x, dy: e.clientY - s.y, at: performance.now(), sx: e.clientX, sy: e.clientY, prev: s.st };
       SM.dragPid = s.pid;
@@ -935,16 +960,37 @@ const FX = (() => {
   }
 
   /* ---------- Звёзды ---------- */
+  /* Звезда = мягкое сияние + яркая точка, у самых ярких — тонкие лучики. Картинки рисуются один раз. */
+  const STAR_C = [[255, 255, 255], [190, 212, 255], [255, 232, 200], [214, 226, 255]];
+  let starImg = null;
+  function makeStars() {
+    return STAR_C.map((c) => [false, true].map((rays) => {
+      const n = 96, k = document.createElement('canvas'); k.width = k.height = n; const g = k.getContext('2d'), m = n / 2;
+      const glow = (r, stops) => { const q = g.createRadialGradient(m, m, 0, m, m, r); for (const [a, b] of stops) q.addColorStop(a, `rgba(${c},${b})`); g.fillStyle = q; g.fillRect(0, 0, n, n); };
+      glow(m, [[0, 0.42], [0.12, 0.2], [0.35, 0.05], [1, 0]]);
+      if (rays) for (const [w, h] of [[m, 1.5], [1.5, m]]) { g.save(); g.translate(m, m); g.scale(w, h); const q = g.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, `rgba(${c},.95)`); q.addColorStop(0.25, `rgba(${c},.4)`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.beginPath(); g.arc(0, 0, 1, 0, 6.283); g.fill(); g.restore(); }
+      const q = g.createRadialGradient(m, m, 0, m, m, 6); q.addColorStop(0, '#fff'); q.addColorStop(0.45, 'rgba(255,255,255,.95)'); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.beginPath(); g.arc(m, m, 6, 0, 6.283); g.fill();
+      return k;
+    }));
+  }
   function drawStars(t) {
-    const target = Math.round(amt('stars') * W * H / 2600);
+    if (!starImg) starImg = makeStars();
+    const target = Math.round((0.15 + amt('stars')) * W * H / 9000);
     if (st.stars.length !== target) {
       st.stars = [];
-      for (let i = 0; i < target; i++) st.stars.push({ x: rnd(0, W), y: rnd(0, H * 0.75), r: Math.random() < 0.08 ? rnd(1.2, 1.8) : rnd(0.4, 1.1), p: rnd(0, 6.28), sp: rnd(0.6, 2.2) });
+      for (let i = 0; i < target; i++) {
+        const u = i / target, big = u < 0.05, mid = u < 0.22; // немного ярких, побольше средних, остальные — далёкая россыпь
+        const y = Math.pow(Math.random(), 1.35) * H * 0.82;
+        st.stars.push({ x: rnd(0, W), y, d: big ? rnd(30, 46) : mid ? rnd(15, 23) : rnd(7, 12), o: (big ? 1 : mid ? 0.9 : rnd(0.35, 0.75)) * (1 - 0.55 * y / (H * 0.82)),
+          im: starImg[Math.floor(Math.random() * STAR_C.length)][big ? 1 : 0], p: rnd(0, 6.28), p2: rnd(0, 6.28), sp: rnd(0.5, 1.5), k: big ? 0.45 : mid ? 0.6 : 0.5 });
+      }
     }
-    ctx.fillStyle = '#fff';
     for (const s of st.stars) {
-      ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(s.p + t * 0.001 * s.sp));
-      ctx.fillRect(s.x, s.y, s.r, s.r);
+      // две волны с разной скоростью: мерцает мягко и не по кругу
+      const w = 0.5 + 0.3 * Math.sin(s.p + t * 0.0013 * s.sp) + 0.2 * Math.sin(s.p2 + t * 0.0037 * s.sp);
+      ctx.globalAlpha = s.o * (1 - s.k + s.k * w);
+      const d = s.d * (0.86 + 0.2 * w);
+      ctx.drawImage(s.im, s.x - d / 2, s.y - d / 2, d, d);
     }
     ctx.globalAlpha = 1;
   }
@@ -963,31 +1009,57 @@ const FX = (() => {
     st.shoot = st.shoot.filter((s) => s.life > 0);
   }
 
-  /* ---------- Северное сияние: рисуем в 1/4 размера и растягиваем ---------- */
-  function drawAurora(t) {
-    if (!auroraCv) { auroraCv = document.createElement('canvas'); auroraCtx = auroraCv.getContext('2d'); }
-    const w = Math.max(64, Math.round(W / 6)), h = Math.max(40, Math.round(H / 6));
-    if (auroraCv.width !== w) { auroraCv.width = w; auroraCv.height = h; }
-    const g = auroraCtx;
-    g.clearRect(0, 0, w, h);
-    g.globalCompositeOperation = 'lighter';
-    const bands = [[150, 255, 190], [90, 220, 255], [190, 120, 255]];
-    bands.forEach((c, bi) => {
-      for (let x = 0; x < w; x += 1) {
-        const k = x / w;
-        const y = h * (0.28 + 0.1 * bi) + Math.sin(k * 5 + t * 0.00025 * (bi + 1) + bi) * h * 0.08 + Math.sin(k * 13 + t * 0.0006) * h * 0.02;
-        const len = h * (0.18 + 0.12 * (0.5 + 0.5 * Math.sin(k * 9 + t * 0.0004 + bi * 2)));
-        const a = 0.18 * (0.5 + 0.5 * Math.sin(k * 7 - t * 0.0003 + bi));
-        const gr = g.createLinearGradient(0, y - len, 0, y + len * 0.3);
-        gr.addColorStop(0, `rgba(${c},0)`); gr.addColorStop(0.7, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`);
-        g.fillStyle = gr; g.fillRect(x, y - len, 1.2, len * 1.3);
+  /* ---------- Северное сияние ----------
+     Как настоящее: светится слой воздуха на высоте. Из каждой точки экрана пускаем луч вверх и складываем свет на разных
+     высотах. Складки занавеса — изолинии плавного шума, поэтому они тянутся и сворачиваются лентами; снизу чёткий зелёный край,
+     выше бирюзовый и фиолетовый. Считает видеокарта в маленьком размере, 30 раз в секунду. */
+  const AUR = `precision highp float; uniform vec2 R; uniform float T; uniform float A;
+    float h2(vec2 p) { p = fract(p * vec2(127.13, 311.71)); p += dot(p, p + 34.23); return fract(p.x * p.y); }
+    float ns(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+    void main() {
+      vec2 uv = gl_FragCoord.xy / R; float asp = R.x / R.y;
+      vec3 d = normalize(vec3((uv.x - .5) * asp * .95, .16 + uv.y * .95, 1.));
+      float j = h2(gl_FragCoord.xy + fract(T) * 17.);
+      vec3 c = vec3(0.);
+      for (int i = 0; i < 40; i++) {
+        float k = (float(i) + j) / 40., hh = 1. + k * 1.15;
+        vec2 p = d.xz * hh / d.y;
+        vec2 q = p * vec2(.55, .8) + vec2(T * .012, T * .02);
+        q += .55 * vec2(ns(q * 1.3 + T * .03), ns(q * 1.3 + 7.7 - T * .025));
+        float n = ns(q * 1.15 + 3.1) * .72 + ns(q * 2.7 - T * .02) * .28;
+        float s = abs(n - .5) * 2.;
+        float cur = exp(-s * s * 190.) + .22 * exp(-s * s * 22.);
+        float ray = .35 + .95 * ns(vec2(p.x * 9. + n * 14., p.y * 3.) + vec2(T * .22, 0.));
+        float big = smoothstep(.28, .72, ns(p * .5 + vec2(-T * .02, 9.)));
+        float up = smoothstep(0., .05, k) * exp(-k * 3.1);
+        vec3 col = mix(vec3(.16, 1., .46), vec3(.12, .82, .86), smoothstep(.12, .42, k));
+        col = mix(col, vec3(.62, .26, 1.), smoothstep(.34, .85, k));
+        c += col * cur * ray * big * up;
       }
-    });
-    g.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = Math.min(1, amt('aurora') * 1.4);
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(auroraCv, 0, 0, W, H);
-    ctx.globalAlpha = 1;
+      c *= .26 * smoothstep(0., .3, uv.y) * (1. - .35 * smoothstep(.8, 1., uv.y)) * A;
+      c = 1. - exp(-c * 1.9);
+      gl_FragColor = vec4(c, clamp(max(c.g, max(c.r, c.b)) * .9, 0., 1.));
+    }`;
+  let aur = null;
+  function initAurora() {
+    const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
+    if (!gl) return { bad: true };
+    const pr = gl.createProgram();
+    for (const [ty, src] of [[gl.VERTEX_SHADER, 'attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }'], [gl.FRAGMENT_SHADER, AUR]]) { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(s)); return { bad: true }; } gl.attachShader(pr, s); }
+    gl.linkProgram(pr); gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    cv.addEventListener('webglcontextlost', () => { aur = null; });
+    return { cv, gl, at: -1e9, R: gl.getUniformLocation(pr, 'R'), T: gl.getUniformLocation(pr, 'T'), A: gl.getUniformLocation(pr, 'A') };
+  }
+  function drawAurora(t) {
+    if (!aur) aur = initAurora();
+    if (aur.bad) return;
+    const part = 0.8, w = Math.round(Math.min(480, W / 4)), h = Math.round(w * H * part / W), gl = aur.gl;
+    if (aur.cv.width !== w || aur.cv.height !== h) { aur.cv.width = w; aur.cv.height = h; aur.at = -1e9; }
+    if (t - aur.at > 30) { aur.at = t; gl.viewport(0, 0, w, h); gl.uniform2f(aur.R, w, h); gl.uniform1f(aur.T, 40 + t / 1000); gl.uniform1f(aur.A, 0.35 + amt('aurora', 55) * 1.3); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(aur.cv, 0, 0, W, H * part);
   }
 
   /* ---------- Солнечные лучи и пыль в луче ---------- */

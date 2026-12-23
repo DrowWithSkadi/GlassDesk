@@ -247,6 +247,7 @@ fn create_desktop(app: &AppHandle) {
     let _ = w.set_ignore_cursor_events(true);
     let _ = w.show();
     pin(&w);
+    { let w3 = w.clone(); let _ = app.run_on_main_thread(move || if let Some(h) = hwnd_of(&w3) { win::keep_at_bottom(h); }); }
     let a = app.clone();
     let w2 = w.clone();
     w.on_window_event(move |e| match e {
@@ -349,6 +350,12 @@ fn sys_state(app: AppHandle) -> Value { st(&app).last_sys.lock().unwrap().clone(
 fn sys_do(app: AppHandle, action: String) {
     let s = st(&app);
     match action.as_str() {
+        "pw:off" | "pw:restart" => { save(&s); sys::power_off(action == "pw:restart"); }
+        "pw:sleep" => {
+            let h = app.get_webview_window("desktop").and_then(|w| hwnd_of(&w)).map(|h| h.0 as isize).unwrap_or(0);
+            // чуть ждём: отпущенная кнопка мыши не должна тут же разбудить ноутбук
+            std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(900)); if !sys::sleep(h) { win::toast(AUMID, "GlassDesk", "На этом компьютере спящий режим выключен в настройках Windows"); } });
+        }
         "start" => sys::win_key(None),
         "notify" => sys::win_key(Some(0x4E)),
         "lang" => { std::thread::spawn(move || {
@@ -400,11 +407,13 @@ fn set_edit_mode(app: &AppHandle, v: bool) {
     if let Some(w) = app.get_webview_window("desktop") {
         if v {
             if s.hidden.swap(false, SeqCst) { let _ = w.show(); }
+            win::DESK_FREE.store(true, SeqCst);
             let _ = w.set_always_on_top(true);
             let _ = w.set_ignore_cursor_events(false);
             let _ = w.set_focus();
         } else {
             let _ = w.set_always_on_top(false);
+            win::DESK_FREE.store(false, SeqCst);
             let _ = w.set_ignore_cursor_events(true);
             s.inside.lock().unwrap().insert("desktop".into(), false);
             pin(&w);
@@ -641,6 +650,8 @@ fn set_update(app: &AppHandle, v: Value) {
     update_tray(app);
 }
 fn update_check(app: &AppHandle, silent: bool) -> Value {
+    // уже качается или скачано — не сбиваем
+    if silent { let u = st(app).update.lock().unwrap().clone(); if u["status"] == "downloading" || u["status"] == "ready" { return u; } }
     if !silent { set_update(app, json!({ "status": "checking" })); }
     let url = format!("{}?t={}", raw_url(app, "update.json"), now_ms());
     let res = curl(&["-fsSL", "--max-time", "20", &url]).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
@@ -648,10 +659,11 @@ fn update_check(app: &AppHandle, silent: bool) -> Value {
         Some(m) => {
             let ver = m["version"].as_str().unwrap_or("0").to_string();
             *st(app).manifest.lock().unwrap() = Some(m.clone());
-            if cmp_ver(&ver, VERSION) > 0 && m["exe"].is_string() { json!({ "status": "available", "version": ver, "notes": m["notes"] }) }
-            else { json!({ "status": "latest" }) }
+            if cmp_ver(&ver, VERSION) > 0 && m["exe"].is_string() { json!({ "status": "available", "version": ver, "notes": m["notes"], "checked": now_ms() as u64 }) }
+            else { json!({ "status": "latest", "checked": now_ms() as u64 }) }
         }
-        None => json!({ "status": if silent { "idle" } else { "offline" } }),
+        None if silent => return json!({ "status": "offline" }), // тихо: на экране остаётся прошлый ответ
+        None => json!({ "status": "offline" }),
     };
     set_update(app, st_v.clone());
     st(app).update.lock().unwrap().clone()
@@ -1054,13 +1066,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             match a {
                 "open" => { launch_app_value(&item); let _ = app.emit_to("dock", "library", false); }
                 "folder" => if item["kind"] == "file" { win::show_in_folder(item["launch"].as_str().unwrap_or("")); },
-                "dock" => {
-                    let icon = item["iconFile"].as_str().map(|f| format!("{}?v=1", asset_url(Path::new(f))));
-                    let it = if item["kind"] == "uwp" { json!({ "id": defaults::uid("a"), "name": item["name"], "kind": "uwp", "launch": item["launch"], "icon": icon }) }
-                             else { json!({ "id": defaults::uid("a"), "name": item["name"], "path": item["launch"], "icon": icon }) };
-                    { let mut c = s.cfg.lock().unwrap(); let items = c["dock"]["items"].as_array_mut().unwrap(); let at = items.iter().position(|x| x["builtin"] == "settings").unwrap_or(items.len()); items.insert(at, it); }
-                    save(&s); broadcast_cfg(app);
-                }
+                "dock" => pin_app(app, &item, None),
                 _ => {}
             }
         }
@@ -1305,6 +1311,7 @@ fn start_threads(app: &AppHandle) {
     let a = app.clone();
     std::thread::spawn(move || {
         let mut tick: u64 = 0;
+        let (mut next, mut last_ok, mut told, mut was_set) = (0u128, 0u128, String::new(), false);
         loop {
             std::thread::sleep(Duration::from_secs(5));
             tick += 1;
@@ -1312,10 +1319,24 @@ fn start_threads(app: &AppHandle) {
             if s.quitting.load(SeqCst) { break; }
             if tick % 3 == 0 { refresh_wall(&a); }
             if tick % 4 == 0 { check_events(&a); }
+            // обновления: через полминуты после запуска, дальше каждые полчаса по часам (сон ноутбука не сбивает); нет сети — ещё раз через 2 минуты
             let auto = s.cfg.lock().unwrap()["system"]["autoUpdate"].as_bool().unwrap_or(true);
-            if auto && (tick == 6 || tick % 4320 == 0) {
+            let now = now_ms();
+            // открыли настройки — проверяем сразу, если давно не проверяли
+            let set = a.get_webview_window("settings").is_some();
+            if set && !was_set { next = next.min(last_ok + 300_000); }
+            was_set = set;
+            if auto && tick >= 6 && (now >= next || next > now + 3_600_000) {
                 let v = update_check(&a, true);
-                if v["status"] == "available" { win::toast(AUMID, "GlassDesk", &format!("Доступна версия {}. Обновить можно в Настройки → Система.", v["version"].as_str().unwrap_or(""))); }
+                if v["status"] == "offline" { next = now + 120_000; }
+                else {
+                    last_ok = now; next = now + 1_800_000;
+                    let ver = v["version"].as_str().unwrap_or("").to_string();
+                    if v["status"] == "available" && ver != told {
+                        win::toast(AUMID, "GlassDesk", &format!("Вышла версия {ver}. Обновить можно в Настройки → Система."));
+                        told = ver;
+                    }
+                }
             }
         }
     });
@@ -1399,6 +1420,32 @@ fn app_title(app: &AppHandle, h: isize) -> String {
         if let Some(n) = s.cfg.lock().unwrap()["dock"]["items"].as_array().and_then(|a| find(a)) { return n; }
     }
     win::window_title(h)
+}
+/// Программу из библиотеки — на панель. Если она там уже есть, просто переставляем
+fn pin_app(app: &AppHandle, item: &Value, to: Option<usize>) {
+    let s = st(app);
+    let icon = item["iconFile"].as_str().map(|f| format!("{}?v=1", asset_url(Path::new(f))));
+    let uwp = item["kind"] == "uwp";
+    let mut it = if uwp { json!({ "id": defaults::uid("a"), "name": item["name"], "kind": "uwp", "launch": item["launch"], "icon": icon }) }
+                 else { json!({ "id": defaults::uid("a"), "name": item["name"], "path": item["launch"], "icon": icon }) };
+    {
+        let mut c = s.cfg.lock().unwrap();
+        let items = c["dock"]["items"].as_array_mut().unwrap();
+        let mut to = to;
+        if let Some(i) = items.iter().position(|x| if uwp { x["launch"] == item["launch"] } else { x["path"] == item["launch"] }) {
+            if to.is_none() { return; }
+            it = items.remove(i);
+            to = to.map(|t| if t > i { t - 1 } else { t });
+        }
+        let at = to.unwrap_or_else(|| items.iter().position(|x| x["builtin"] == "wsettings" || x["builtin"] == "settings").unwrap_or(items.len())).min(items.len());
+        items.insert(at, it);
+    }
+    save(&s); broadcast_cfg(app);
+}
+#[tauri::command]
+fn apps_pin(app: AppHandle, id: String, to: Option<usize>) {
+    let item = st(&app).apps.lock().unwrap().iter().find(|x| x["id"] == json!(id)).cloned();
+    if let Some(item) = item { pin_app(&app, &item, to); }
 }
 #[tauri::command]
 fn dock_pin(app: AppHandle, id: String, to: Option<usize>) { pin_opened(&app, &id, to); }
@@ -1566,7 +1613,7 @@ fn main() {
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
-            dock_backdrop, dock_pin, bar_open, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+            dock_backdrop, dock_pin, apps_pin, bar_open, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
         .expect("GlassDesk: не удалось запуститься")

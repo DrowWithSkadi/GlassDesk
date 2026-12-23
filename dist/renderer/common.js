@@ -26,7 +26,7 @@ GD.init = async function () {
 GD.ACCENTS = { ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
 
 GD.applyVars = function () {
-  const g = GD.cfg.glass, e = GD.cfg.effects, r = document.documentElement;
+  const g = GD.cfg.glass, r = document.documentElement;
   const st = g.style || 'clear';
   r.classList.remove('st-clear', 'st-light', 'st-dark');
   r.classList.add('st-' + st);
@@ -36,15 +36,14 @@ GD.applyVars = function () {
   r.style.setProperty('--shine', ((g.shine ?? 75) / 100).toFixed(3));
   r.style.setProperty('--sat', ((g.saturation || 100) / 100).toFixed(2));
   r.style.setProperty('--radius', (g.radius || 28) + 'px');
-  r.style.setProperty('--light', e.light ? 1 : 0.35);
+  r.style.setProperty('--light', 1);
   r.style.setProperty('--glare', ((g.glare ?? 40) / 100).toFixed(2));
   r.style.setProperty('--shade', ((g.shade ?? 8) / 100).toFixed(2));
   r.style.setProperty('--noise', ((g.noise || 0) / 100).toFixed(2));
   const ac = GD.ACCENTS[(GD.cfg.look || {}).accent] || GD.ACCENTS.ice;
   r.style.setProperty('--ac', st === 'light' ? '32, 92, 140' : ac[1]);
   r.classList.toggle('lens-edge', g.lens === 'edge');
-  r.classList.toggle('fx-appear', !!e.appear);
-  r.classList.toggle('fx-jiggle', !!e.jiggle);
+  r.classList.add('fx-appear', 'fx-jiggle');
 };
 
 GD.loadWall = function (w) {
@@ -269,17 +268,14 @@ GD.updateGlass = function (only) {
   }
 };
 
-/* Свет за курсором и наклон */
-GD.interactive = function (el, { tilt = true, max = 6 } = {}) {
+/* Блик на стекле идёт за курсором */
+GD.interactive = function (el) {
   el.addEventListener('mousemove', (e) => {
     const r = el.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     el.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
     el.style.setProperty('--my', (y * 100 - 30).toFixed(1) + '%');
     el.style.setProperty('--gx', (14 + x * 40).toFixed(1) + '%');
-    if (tilt && GD.cfg.effects.tilt && !GD.editMode && !(GD.cfg.effects.snow && GD.cfg.effects.snowSettle !== false)) {
-      el.style.transform = `perspective(700px) rotateX(${((0.5 - y) * max).toFixed(2)}deg) rotateY(${((x - 0.5) * max).toFixed(2)}deg) scale(1.015)`;
-    }
   });
   el.addEventListener('mouseleave', () => {
     el.style.removeProperty('--mx'); el.style.removeProperty('--my'); el.style.removeProperty('--gx');

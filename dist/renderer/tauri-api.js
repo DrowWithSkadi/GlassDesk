@@ -28,6 +28,7 @@
     dockAdd: (paths) => inv('dock_add', { paths }),
     dockPick: () => inv('dock_pick'),
     dockRemove: (id) => inv('dock_remove', { id }),
+    appsPin: (id, to) => inv('apps_pin', { id, to }),
     dockPin: (id, to) => inv('dock_pin', { id, to: to ?? null }),
     barOpen: (v) => inv('bar_open', { v }),
     sysState: () => inv('sys_state'),

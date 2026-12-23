@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ln = Icons.line, esc = GD.esc;
 
-const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['effects', 'Снег и эффекты', 'snow'], ['system', 'Система', 'system']];
+const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['effects', 'Эффекты', 'stars'], ['system', 'Система', 'system']];
 const ALIAS = { welcome: 'home', about: 'system' };
 const WDESC = {
   clock: 'Крупное время и дата', analog: 'Циферблат с плавной стрелкой', calendar: 'Месяц, планы и расписание по ссылке', weather: 'Сейчас, по часам и на неделю',
@@ -48,7 +48,7 @@ function miniDesk() {
 View.home = () => {
   const q = (k, t, ic) => `<div class="box qk" data-t="${t}"><div class="t">${ln(ic, 20)}${sw(k, t)}</div>${t}</div>`;
   return `<h2>Твой рабочий стол</h2>${miniDesk()}
-  <div class="quick">${q('effects.snow', 'Снег', 'snow')}${q('effects.snowman', 'Снежок', 'ball')}${q('dock.enabled', 'Панель', 'dock')}${q('system.autostart', 'Запуск с Windows', 'power')}</div>
+  <div class="quick">${q('effects.snow', 'Снег', 'snow')}${q('bar.enabled', 'Верхняя панель', 'bar')}${q('dock.enabled', 'Панель', 'dock')}${q('system.autostart', 'Запуск с Windows', 'power')}</div>
   <h3>Обновления</h3><div class="box">${updRow()}</div>
   <h3>Быстрые действия</h3><div class="box">
     ${row('Меню виджета', '<span class="val">правый клик</span>', 'Размер, открыть, убрать. Всё в одном месте')}
@@ -144,8 +144,8 @@ View.dock = () => {
     ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
     ${row('Корзина', sw('dock.showTrash', 'Корзина'))}
     ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'Вернётся сама, когда выключишь это или закроешь GlassDesk')}</div>
-  <h3>Полоска сверху</h3><div class="box">
-    ${row('Показывать полоску', sw('bar.enabled', 'Показывать полоску'), 'Заряд, громкость, яркость, Bluetooth, Wi-Fi и часы. Выезжает, когда подведёшь мышку к верхнему краю')}
+  <h3>Верхняя панель</h3><div class="box">
+    ${row('Показать верхнюю панель', sw('bar.enabled', 'Показать верхнюю панель'), 'Выключение ноутбука, заряд, громкость, яркость, Bluetooth, Wi-Fi и часы. Выезжает, когда подведёшь мышку к верхнему краю')}
     ${row('Проценты рядом со значками', sw('bar.percent', 'Проценты рядом со значками'))}
     ${row('Название открытой программы', sw('bar.app', 'Название открытой программы'))}
     ${row('Язык клавиатуры', sw('bar.lang', 'Язык клавиатуры'))}</div>
@@ -154,33 +154,31 @@ View.dock = () => {
 };
 
 /* ---------- Снег и эффекты ---------- */
-const FXS = [['rain', 'Дождь', 'rain', 'Сила'], ['fog', 'Туман', 'fog', 'Густота'], ['stars', 'Звёзды', 'stars', 'Сколько'], ['aurora', 'Северное сияние', 'aurora', 'Яркость'], ['rays', 'Солнечные лучи', 'sun', 'Яркость'], ['dust', 'Пыль в луче света', 'dust', 'Сколько'], ['shooting', 'Падающие звёзды', 'comet', '']];
-View.effects = () => `<h2>Снег и эффекты</h2>
-  <div class="box snz" data-t="Снежок"><canvas id="snz" width="472" height="352"></canvas><div class="tx"><div style="display:flex;justify-content:space-between;gap:12px"><h3>Снежок</h3>${sw('effects.snowman', 'Снежок')}</div><p>Ходит по виджетам и чистит снег. Погладь его мышкой, ткни или дай ухватиться за курсор.</p><div class="em"></div></div></div>
-  <h3>Снег</h3><div class="box">
-    ${row('Снег идёт', sw('effects.snow', 'Снег идёт'))}
+const FXS = [['Погода', [['rain', 'Дождь', 'rain', 'Сила'], ['fog', 'Туман', 'fog', 'Густота']]],
+  ['Небо и свет', [['stars', 'Звёзды', 'stars', 'Сколько'], ['aurora', 'Северное сияние', 'aurora', 'Яркость'], ['shooting', 'Падающие звёзды', 'comet', 'Как часто'], ['rays', 'Солнечные лучи', 'sun', 'Яркость'], ['dust', 'Пыль в луче света', 'dust', 'Сколько']]]];
+View.effects = () => {
+  const fx = ([k, t, ic, a]) => `<div class="box fx" data-t="${t}"><div class="t">${ln(ic, 20)}<div class="g">${t}</div>${sw('effects.' + k, t)}</div><div class="more"><div><span class="lab">${a}</span>${range(`effects.${k}Amount`, 10, 100, 1, 'pct')}</div></div></div>`;
+  const snow = `<div class="box fx wide" data-t="Снег"><div class="t">${ln('snow', 20)}<div class="g">Снег</div>${sw('effects.snow', 'Снег')}</div><div class="more"><div class="snin">
     ${row('Сколько снега', range('effects.snowAmount', 10, 100, 1, 'pct'))}
-    ${row('Ложится на виджеты', sw('effects.snowSettle', 'Ложится на виджеты'))}</div>
-  <h3>Погода и свет</h3><div class="fxs">${FXS.map(([k, t, ic, a]) => `<div class="box fx" data-t="${t}"><div class="t">${ln(ic, 20)}<div class="g">${t}</div>${sw('effects.' + k, t)}</div>${a ? `<div class="more"><div>${range(`effects.${k}Amount`, 10, 100, 1, 'pct')}</div></div>` : ''}</div>`).join('')}</div>
-  <h3>Движение</h3><div class="box">
-    ${row('Плавное появление', sw('effects.appear', 'Плавное появление'), 'Виджеты проявляются по очереди при запуске')}
-    ${row('Свет за курсором', sw('effects.light', 'Свет за курсором'))}
-    ${row('Наклон под мышкой', sw('effects.tilt', 'Наклон под мышкой'), 'Работает, когда снег не лежит на виджетах')}
-    ${row('Покачивание при перестановке', sw('effects.jiggle', 'Покачивание при перестановке'))}</div>`;
+    ${row('Ложится на виджеты', sw('effects.snowSettle', 'Ложится на виджеты'))}
+    <div class="snz" data-t="Снежок"><canvas id="snz" width="472" height="352"></canvas><div class="tx"><div style="display:flex;justify-content:space-between;gap:12px"><h3>Снежок</h3>${sw('effects.snowman', 'Снежок')}</div><p>Ходит по виджетам и чистит снег. Его можно погладить, ткнуть или взять мышкой. А если подкрасться со спины, испугается.</p><div class="em"></div></div></div>
+  </div></div></div>`;
+  return `<h2>Эффекты</h2>` + FXS.map(([h, l], i) => `<h3>${h}</h3><div class="fxs">${i ? '' : snow}${l.map(fx).join('')}</div>`).join('');
+};
 
 /* ---------- Система ---------- */
 function updRow() {
   const v = esc(GD.state.version), s = upd.status, b = (a, t, p) => `<button class="btn ${p ? 'pri' : ''}" data-act="${a}">${t}</button>`;
   const M = {
-    checking: ['Проверяю обновления', '', ''], latest: ['Установлена последняя версия', `Версия ${v}`, b('updCheck', 'Проверить ещё раз')],
+    checking: ['Проверяю обновления', '', ''], latest: ['Установлена последняя версия', `Версия ${v}${upd.checked ? ', проверено в ' + new Date(upd.checked).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : ''}`, b('updCheck', 'Проверить ещё раз')],
     available: [`Вышла версия ${esc(upd.version || '')}`, esc(upd.notes || ''), b('updDownload', 'Скачать', 1)], downloading: [`Скачиваю версию ${esc(upd.version || '')}`, 'Это около 10 МБ', ''],
     ready: [`Версия ${esc(upd.version || '')} скачана`, 'GlassDesk перезапустится за пару секунд', b('updApply', 'Обновить сейчас', 1)],
     offline: ['Не получилось проверить', 'Похоже, нет интернета', b('updCheck', 'Повторить')], error: ['Не получилось обновить', esc(upd.error || ''), b('updCheck', 'Повторить')],
   };
-  const [t, n, c] = M[s] || [`Версия ${v}`, 'Проверяется сама раз в несколько часов', b('updCheck', 'Проверить обновления')];
+  const [t, n, c] = M[s] || [`Версия ${v}`, upd.checked ? `Проверено ${new Date(upd.checked).toLocaleString('ru', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : 'Ещё не проверялась', b('updCheck', 'Проверить обновления')];
   return `<div class="row" data-upd data-t="Обновления"><div class="wi">${ln('refresh', 19)}</div><div class="g">${t}${n ? `<small>${n}</small>` : ''}</div>${c}</div>`;
 }
-View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обновления</h3><div class="box">${updRow()}${row('Проверять автоматически', sw('system.autoUpdate', 'Проверять автоматически'))}</div>
+View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обновления</h3><div class="box">${updRow()}${row('Проверять автоматически', sw('system.autoUpdate', 'Проверять автоматически'), 'При запуске и каждые полчаса. Когда выйдет новая версия, придёт уведомление')}</div>
   <h3>Запуск</h3><div class="box">${row('Запускать вместе с Windows', sw('system.autostart', 'Запускать вместе с Windows'), 'Работает в фоне, значок в трее у часов')}${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'))}</div>
   <h3>Горячие клавиши</h3><div class="box">${row('Переставить виджеты', keys('Ctrl', 'Alt', 'W'))}${row('Все программы', keys('Ctrl', 'Alt', 'A'))}${row('Скрыть или показать виджеты', keys('Ctrl', 'Alt', 'H'))}${row('Открыть настройки', keys('Ctrl', 'Alt', 'G'))}</div>
   <h3>Сброс и удаление</h3><div class="box">${row('Сбросить настройки', '<button class="btn red" data-act="reset">Сбросить</button>', 'Виджеты и панель станут как в первый день')}${row('Закрыть GlassDesk', '<button class="btn" data-act="quit">Закрыть</button>')}${row('Удалить с компьютера', '<button class="btn red" data-act="uninstall">Удалить</button>')}</div>
