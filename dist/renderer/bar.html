@@ -27,7 +27,7 @@
 
   /* Окошко управления */
   .p { position: absolute; top: calc(var(--bh) + 8px); right: 10px; width: 344px; padding: 12px; border-radius: 22px; color: #fff; background: rgba(26, 31, 41, .96); box-shadow: inset 0 0 0 .7px rgba(255, 255, 255, .16), 0 18px 44px -10px rgba(0, 0, 0, .55); display: none; }
-  .p.m { left: 10px; right: auto; width: 232px; } .m .t.sure { background: rgba(255, 105, 97, .26); } .m .t.sure .c { background: #ff6961; color: #1a0d0c; }
+  .p.m { left: 10px; right: auto; width: 232px; }
   .open .p:not(.m), .pw .p.m { display: grid; gap: 10px; animation: in .22s var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(-8px); } }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -111,11 +111,10 @@
       if (s.bat) { put(ba.querySelector('.c'), ln('power', 18)); put(ba.querySelector('b'), `Батарея: ${s.bat.pct}%`); sub(ba, s.bat.ac ? (s.bat.pct >= 100 ? 'Заряжена' : 'Подключена к сети') : s.bat.left ? `Хватит примерно на ${mins(s.bat.left)}` : 'Работает от батареи'); }
       hits();
     }
-    /* Питание: выключение и перезагрузка — со второго нажатия, чтобы не сработало случайно */
-    let pw = false, sure = null, sureT = 0;
-    const PW = { sleep: 'Спящий режим', restart: 'Перезагрузить', off: 'Выключить' }, pbtn = (k) => document.querySelector(`[data-pw="${k}"]`);
-    function ask(k) { clearTimeout(sureT); sure = k; for (const x in PW) { const n = pbtn(x); n.classList.toggle('sure', x === k); n.querySelector('b').textContent = x === k ? 'Точно? Ещё раз' : PW[x]; } if (k) sureT = setTimeout(() => ask(null), 4000); }
-    async function menu(v) { if (v === pw) return; if (v) await toggle(false); pw = v; body.classList.toggle('pw', v); $('pw').classList.toggle('on', v); ask(null); hs = ''; api.barOpen(v); hits(); setTimeout(hits, 260); }
+    /* Питание: срабатывает сразу, без вопросов */
+    let pw = false;
+    const PW = ['sleep', 'restart', 'off'], pbtn = (k) => document.querySelector(`[data-pw="${k}"]`);
+    async function menu(v) { if (v === pw) return; if (v) await toggle(false); pw = v; body.classList.toggle('pw', v); $('pw').classList.toggle('on', v); hs = ''; api.barOpen(v); hits(); setTimeout(hits, 260); }
     let hs = '';
     function hits() {
       if (!api.setHitRects) return;
@@ -156,7 +155,7 @@
     $('tBell').onclick = () => { toggle(false); api.sysDo('notify'); };
     $('tTray').onclick = () => { toggle(false); api.sysDo('peek'); };
     $('pw').onclick = () => menu(!pw);
-    for (const k in PW) pbtn(k).onclick = () => { if (k !== 'sleep' && sure !== k) return ask(k); menu(false); api.sysDo('pw:' + k); };
+    for (const k of PW) pbtn(k).onclick = () => { menu(false); api.sysDo('pw:' + k); };
     put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
     put($('tBell').querySelector('.c'), ln('bell', 18)); put($('tTray').querySelector('.c'), ln('tray', 18));
     addEventListener('contextmenu', (e) => e.preventDefault());

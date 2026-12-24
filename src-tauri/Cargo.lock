@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "glassdesk"
-version = "2.6.2"
+version = "2.6.3"
 dependencies = [
  "png 0.17.16",
  "serde",
