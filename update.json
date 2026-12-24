@@ -1,8 +1,8 @@
 {
-  "version": "2.7.1",
-  "notes": "Кнопки на верхней панели снова нажимаются.",
+  "version": "2.8.0",
+  "notes": "На верхней панели колокольчик уведомлений вместо даты и кнопка энергосбережения.",
   "exe": "GlassDesk.exe",
-  "sha256": "aaaa910322803331bd5c52bf8536e7d2f955110fc492a385a106e5af51750844",
+  "sha256": "7ba156b1c1aacca9aff791f8c71af95d6077129339cb948bcd16cb47b331476a",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"

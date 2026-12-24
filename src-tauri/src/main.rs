@@ -1358,6 +1358,7 @@ fn start_threads(app: &AppHandle) {
             let last = |k: &str| acts.iter().rev().find(|x| x.starts_with(k)).and_then(|x| x[k.len()..].parse::<f32>().ok());
             if let Some(v) = last("vol:") { sys::set_volume(v); }
             if let Some(v) = last("bri:") { br.set(v as i32); }
+            if let Some(v) = last("es:") { let e = sys::set_saver(&s.data.join("energy-saver"), v > 0.0).err().unwrap_or(""); let _ = a.emit_to("bar", "es", e); }
             if let Some(v) = last("bt:") { sys::set_radio(true, v > 0.0); }
             if let Some(v) = last("wf:") { sys::set_radio(false, v > 0.0); }
             if acts.iter().any(|x| x == "mute") { sys::toggle_mute(); }
@@ -1366,6 +1367,7 @@ fn start_threads(app: &AppHandle) {
             let sliding = !acts.is_empty() && acts.iter().all(|x| x.starts_with("vol:") || x.starts_with("bri:"));
             if !sliding && (tick % 6 == 0 || !acts.is_empty()) {
                 slow = json!({ "bri": br.get(), "bt": sys::radio_state(true), "wifi": sys::radio_state(false), "net": sys::network(), "bat": sys::battery() });
+                if slow["bat"].is_object() { slow["bat"]["es"] = json!(sys::saver_state(&s.data.join("energy-saver"))); }
             }
             if let Some(v) = last("bri:") { slow["bri"] = json!(v as i32); }
             tick += 1;

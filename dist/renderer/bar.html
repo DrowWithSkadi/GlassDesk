@@ -22,7 +22,9 @@
   .bat { position: relative; width: 25px; height: 12.5px; flex: none; border-radius: 4px; box-shadow: inset 0 0 0 1.3px rgba(255, 255, 255, .62); margin-right: 3px; }
   .bat::after { content: ''; position: absolute; right: -3px; top: 4px; width: 1.7px; height: 4.5px; border-radius: 0 2px 2px 0; background: rgba(255, 255, 255, .62); }
   .bat i { position: absolute; left: 2.6px; top: 2.6px; bottom: 2.6px; border-radius: 1.8px; background: #fff; }
-  .bat.ac i { background: #6fdc8c; } .bat.low i { background: #ff6961; }
+  .bat.ac i { background: #6fdc8c; } .bat.low i { background: #ff6961; } .bat.es i { background: #ffd34d; }
+  .t.on .c { background: rgb(var(--ac)); color: #10151c; } .t small.er { color: #ff9c96; white-space: normal; }
+  #clock:hover { background: none; }
   .bat svg { position: absolute; left: 7px; top: -1.200px; width: 11px; height: 15px; }
 
   /* Окошко управления */
@@ -69,7 +71,7 @@
     <button class="b" id="lang" title="Сменить язык"></button>
     <button class="b" id="wifi"></button><button class="b" id="bt"></button>
     <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
-    <button class="b" id="clock"></button>
+    <span class="b" id="clock"></span><button class="b" id="bell" title="Уведомления"></button>
   </div>
   <div class="p m" id="m">
     <button class="t" data-pw="sleep"><span class="c"></span><div><b>Спящий режим</b></div></button>
@@ -82,10 +84,8 @@
     <div class="sl" id="sBri"><div class="h">Яркость<span></span></div><div class="r"><button tabindex="-1"></button><input type="range" min="1" max="100" aria-label="Яркость"></div></div>
     <div class="sl" id="sVol"><div class="h">Громкость<span></span></div><div class="r"><button title="Выключить звук"></button><input type="range" min="0" max="100" aria-label="Громкость"></div></div>
     <button class="t" id="tBat"><span class="c"></span><div><b></b><small></small></div></button>
-    <div class="two">
-      <button class="t" id="tBell"><span class="c"></span><div><b>Уведомления</b></div></button>
-      <button class="t" id="tTray" title="На 12 секунд покажет панель задач Windows"><span class="c"></span><div><b>Трей Windows</b></div></button>
-    </div>
+    <button class="t" id="tEs"><span class="c"></span><div><b>Энергосбережение</b><small></small></div></button>
+    <button class="t" id="tTray" title="На 12 секунд покажет панель задач Windows"><span class="c"></span><div><b>Трей Windows</b></div></button>
   </div>
   <script src="tauri-api.js"></script>
   <script src="common.js"></script>
@@ -101,6 +101,7 @@
     const BOLT = '<svg viewBox="0 0 11 15"><path d="M6.300 1 2 8.300h2.900L4.300 14 9 6.500H6z" fill="#fff" stroke="#1c222c" stroke-width="1.200" stroke-linejoin="round"/></svg>';
     const mins = (m) => m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`;
 
+    let esBusy = false, esErr = '';
     function draw() {
       const c = GD.cfg.bar || {}, pc = (x) => c.percent === false ? '' : `<span>${x}%</span>`;
       put($('app'), c.app === false ? '' : GD.esc(s.app || ''));
@@ -111,7 +112,7 @@
       const br = $('bri'); br.hidden = s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
       const v = $('vol'); v.hidden = !s.vol; if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
       const bt = $('bat'); bt.hidden = !s.bat;
-      if (s.bat) { put(bt, `<span class="bat ${s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
+      if (s.bat) { put(bt, `<span class="bat ${s.bat.es === 'on' ? 'es' : s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.es === 'on' ? 'Энергосбережение включено' : s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
       if (cur === 'w') drawWifi(); if (cur === 'b') drawBt();
       if (cur !== 'p') return;
       const sub = (n, t) => put(n.querySelector('small'), GD.esc(t));
@@ -120,6 +121,8 @@
         put(n.querySelector('.r button'), ln(ic, 19)); put(n.querySelector('.h span'), k === 'vol' && s.vol.mute ? 'Без звука' : val + '%');
         i.value = val; i.style.setProperty('--v', ((val - i.min) / (i.max - i.min) * 100) + '%');
       }
+      const te = $('tEs'), es = s.bat && s.bat.es; te.hidden = !s.bat; te.classList.toggle('on', es === 'on' || es === 'wait');
+      put(te.querySelector('small'), esBusy ? 'Переключаю…' : esErr || (es === 'on' ? 'Включено' : es === 'wait' ? 'Включится, когда вынешь зарядку' : 'Выключено')); te.querySelector('small').classList.toggle('er', !!esErr && !esBusy);
       const ba = $('tBat'); ba.hidden = !s.bat;
       if (s.bat) { put(ba.querySelector('.c'), ln('power', 18)); put(ba.querySelector('b'), `Батарея: ${s.bat.pct}%`); sub(ba, s.bat.ac ? (s.bat.pct >= 100 ? 'Заряжена' : 'Подключена к сети') : s.bat.left ? `Хватит примерно на ${mins(s.bat.left)}` : 'Работает от батареи'); }
       hits();
@@ -257,13 +260,15 @@
     $('sVol').querySelector('.r button').onclick = () => { s.vol.mute = !s.vol.mute; hold.vol = Date.now() + 900; draw(); api.sysDo('mute'); };
     for (const k in BTN) for (const i of BTN[k]) $(i).onclick = () => flip(k);
     $('lang').onclick = () => api.sysDo('lang');
-    $('clock').onclick = () => { panel(null); api.sysDo('notify'); };
+    $('tEs').onclick = () => { if (esBusy || !s.bat) return; const on = s.bat.es === 'off' || !s.bat.es; if (esErr) { esErr = ''; panel(null); return api.sysDo('power'); } esBusy = true; draw(); api.sysDo('es:' + (on ? 1 : 0)); };
+    api.on('es', (e) => { esBusy = false; esErr = e ? e + '. Нажми, чтобы открыть настройки' : ''; draw(); });
+    put($('tEs').querySelector('.c'), ln('leaf', 18));
+    $('bell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
-    $('tBell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tTray').onclick = () => { panel(null); api.sysDo('peek'); };
     for (const k of PW) pbtn(k).onclick = () => { panel(null); api.sysDo('pw:' + k); };
     put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
-    put($('tBell').querySelector('.c'), ln('bell', 18)); put($('tTray').querySelector('.c'), ln('tray', 18));
+    put($('bell'), ln('bell', 17)); put($('tTray').querySelector('.c'), ln('tray', 18));
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => { if (e.key === 'Escape') panel(null); });
     api.on('bar:close', () => panel(null));
@@ -272,7 +277,7 @@
     api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; if (hold.wifi > n) s.wifi = old.wifi; if (hold.bt > n) s.bt = old.bt; draw(); });
     GD.on('config', draw);
     const D = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-    (function tick() { const d = new Date(); put($('clock'), `${D[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}&nbsp;&nbsp;${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); setTimeout(tick, 1000 - d.getMilliseconds()); })();
+    (function tick() { const d = new Date(), c = $('clock'); c.hidden = !(GD.cfg.bar || {}).clock; put(c, `${D[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}&nbsp;&nbsp;${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); setTimeout(tick, 1000 - d.getMilliseconds()); })();
     addEventListener('resize', hits); draw(); GD.updateGlass();
   })();
   </script>

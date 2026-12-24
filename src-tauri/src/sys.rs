@@ -1,6 +1,6 @@
 // Состояние ноутбука для верхней полоски: заряд, громкость, яркость, Bluetooth, Wi-Fi, язык
 use serde_json::{json, Value};
-use windows::core::{Interface, BSTR, HSTRING, PCWSTR};
+use windows::core::{Interface, GUID, BSTR, HSTRING, PCWSTR};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 use windows::Networking::Connectivity::NetworkInformation;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -184,4 +184,59 @@ pub fn sleep(any_window: isize) -> bool {
         if c.SystemS4 && c.HiberFilePresent { return SetSuspendState(true, false, false); }
         false
     }
+}
+
+/* ---------------- Энергосбережение (листочек) ----------------
+   Готовой команды «включить» у Windows нет, но есть порог заряда, ниже которого оно включается само.
+   Включить = поставить порог 100%, выключить = вернуть тот, что был. Прежние пороги храним в файле. */
+const ES_GROUP: GUID = GUID::from_u128(0xde830923_a562_41af_a086_e3a2c6bad2da);
+const ES_LEVEL: GUID = GUID::from_u128(0xe69653ca_cf7f_4f05_aa73_cb833fa90ad4);
+fn es_levels(set: Option<(u32, u32)>) -> Option<(u32, u32)> {
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::System::Power::*;
+    unsafe {
+        let mut p: *mut GUID = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut p).0 != 0 || p.is_null() { return None; }
+        let sch = *p;
+        let _ = LocalFree(Some(HLOCAL(p as _)));
+        if let Some((dc, ac)) = set {
+            if PowerWriteDCValueIndex(None, &sch, Some(&ES_GROUP), Some(&ES_LEVEL), dc) != 0 { return None; }
+            let _ = PowerWriteACValueIndex(None, &sch, Some(&ES_GROUP), Some(&ES_LEVEL), ac);
+            if PowerSetActiveScheme(None, Some(&sch)).0 != 0 { return None; }
+            return Some((dc, ac));
+        }
+        let (mut dc, mut ac) = (0u32, 0u32);
+        if PowerReadDCValueIndex(None, Some(&sch), Some(&ES_GROUP), Some(&ES_LEVEL), &mut dc) != 0 { return None; }
+        let _ = PowerReadACValueIndex(None, Some(&sch), Some(&ES_GROUP), Some(&ES_LEVEL), &mut ac);
+        Some((dc, ac))
+    }
+}
+fn es_now() -> (bool, bool, u32) { let mut p = SYSTEM_POWER_STATUS::default(); unsafe { let _ = GetSystemPowerStatus(&mut p); } (p.SystemStatusFlag == 1, p.ACLineStatus == 1, p.BatteryLifePercent as u32) }
+fn es_prev(f: &std::path::Path) -> Option<(u32, u32)> { let t = std::fs::read_to_string(f).ok()?; let mut i = t.split_whitespace().filter_map(|x| x.parse().ok()); Some((i.next()?, i.next()?)) }
+/// on — работает, wait — включится, когда вынут зарядку, off — выключено
+pub fn saver_state(f: &std::path::Path) -> &'static str {
+    let (on, ac, _) = es_now();
+    if on { return "on"; }
+    let lv = es_levels(None);
+    // выключали при почти пустой батарее (порог 0) — на зарядке возвращаем обычный порог
+    if ac && matches!(lv, Some((0, _))) { if let Some(p) = es_prev(f) { if es_levels(Some(p)).is_some() { let _ = std::fs::remove_file(f); } } }
+    if ac && f.exists() && matches!(lv, Some((100, _))) { "wait" } else { "off" }
+}
+/// Переключить и дождаться, что Windows и правда переключилась
+pub fn set_saver(f: &std::path::Path, on: bool) -> Result<(), &'static str> {
+    const NO: &str = "Windows не дала переключить";
+    let (_, ac, pct) = es_now();
+    if on {
+        let cur = es_levels(None).ok_or(NO)?;
+        if !f.exists() { std::fs::write(f, format!("{} {}", cur.0, cur.1)).map_err(|_| NO)?; }
+        if es_levels(Some((100, 100))).is_none() { let _ = std::fs::remove_file(f); return Err(NO); }
+    } else {
+        let p = es_prev(f).or_else(|| es_levels(None)).unwrap_or((20, 20));
+        let low = !ac && pct <= p.0;
+        if low && !f.exists() { let _ = std::fs::write(f, format!("{} {}", p.0, p.1)); }
+        es_levels(Some(if low { (0, 0) } else { p })).ok_or(NO)?;
+        if !low { let _ = std::fs::remove_file(f); }
+    }
+    for _ in 0..12 { std::thread::sleep(std::time::Duration::from_millis(250)); if es_now().0 == on { return Ok(()); } }
+    if on && ac { Ok(()) } else { Err(NO) } // от сети включится, как только вынут зарядку
 }
