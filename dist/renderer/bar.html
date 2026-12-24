@@ -28,7 +28,7 @@
   /* Окошко управления */
   .p { position: absolute; top: calc(var(--bh) + 8px); right: 10px; width: 344px; padding: 12px; border-radius: 22px; color: #fff; background: rgba(26, 31, 41, .96); box-shadow: inset 0 0 0 .7px rgba(255, 255, 255, .16), 0 18px 44px -10px rgba(0, 0, 0, .55); display: none; }
   .p.m { left: 10px; right: auto; width: 232px; }
-  .open .p:not(.m), .pw .p.m { display: grid; gap: 10px; animation: in .22s var(--ease); }
+  .p.show { display: grid; gap: 10px; animation: in .22s var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(-8px); } }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .t { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 0; border-radius: 15px; background: rgba(255, 255, 255, .08); color: #fff; font: inherit; text-align: left; }
@@ -44,6 +44,22 @@
   input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 22px; margin: 0; background: transparent; }
   input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgb(var(--ac)) var(--v, 0%), rgba(255, 255, 255, .2) var(--v, 0%)); }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .4); }
+  .b .nm { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+  /* Wi-Fi и Bluetooth */
+  .hd { display: flex; align-items: center; gap: 10px; padding: 2px 4px; } .hd b { font-size: 15px; font-weight: 650; flex: 1; }
+  .hd .ib { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #fff; display: grid; place-items: center; } .hd .ib:hover { background: rgba(255, 255, 255, .13); }
+  .hd .ib.spin svg { animation: sp 1s linear infinite; } @keyframes sp { to { transform: rotate(360deg); } }
+  .tg { width: 42px; height: 25px; flex: none; padding: 0; border: 0; border-radius: 13px; background: rgba(255, 255, 255, .2); position: relative; transition: background .2s; } .tg::after { content: ''; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: #fff; transition: transform .22s var(--ease); }
+  .tg.on { background: rgb(var(--ac)); } .tg.on::after { transform: translateX(17px); background: #10151c; }
+  .ls { max-height: 318px; overflow-y: auto; border-radius: 15px; background: rgba(255, 255, 255, .07); } .ls::-webkit-scrollbar { width: 6px; } .ls::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .22); border-radius: 3px; }
+  .ls h4 { margin: 0; padding: 10px 13px 4px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .62); }
+  .it { padding: 0 13px; } .it:hover { background: rgba(255, 255, 255, .05); }
+  .it .r { display: flex; align-items: center; gap: 10px; min-height: 44px; } .it .r > svg { flex: none; } .it .x { flex: 1; min-width: 0; } .it .x b { display: block; font-size: 13px; font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .it .x small { display: block; font-size: 11.5px; color: rgba(255, 255, 255, .66); } .it .x small.er { color: #ff9c96; }
+  .it.on .r > svg, .it.on small { color: rgb(var(--ac)); }
+  .bt { flex: none; height: 28px; padding: 0 11px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .15); color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; } .bt:hover { background: rgba(255, 255, 255, .24); } .bt.pr { background: rgb(var(--ac)); color: #10151c; } .bt:disabled { opacity: .5; }
+  .pwd { display: flex; gap: 8px; padding: 0 0 11px; } .pwd input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 9px; background: rgba(0, 0, 0, .34); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); color: #fff; font: inherit; font-size: 13px; user-select: text; } .pwd input:focus { outline: none; box-shadow: inset 0 0 0 2px rgb(var(--ac)); } .pwd .bt { height: 32px; }
+  .em { padding: 18px 14px; font-size: 13px; line-height: 1.45; text-align: center; color: rgba(255, 255, 255, .75); } .em .bt { margin: 12px 4px 0; }
+  .ft { justify-self: start; padding: 2px 5px; border: 0; background: none; color: rgba(255, 255, 255, .7); font: inherit; font-size: 12.5px; } .ft:hover { color: #fff; }
   .st-light { --ac: 186, 220, 245 !important; }
 </style>
 </head>
@@ -60,11 +76,9 @@
     <button class="t" data-pw="restart"><span class="c"></span><div><b>Перезагрузить</b></div></button>
     <button class="t" data-pw="off"><span class="c"></span><div><b>Выключить</b></div></button>
   </div>
+  <div class="p l" id="w"></div>
+  <div class="p l" id="b"></div>
   <div class="p" id="p">
-    <div class="two">
-      <button class="t" id="tWifi"><span class="c"></span><div><b>Wi-Fi</b><small></small></div></button>
-      <button class="t" id="tBt"><span class="c"></span><div><b>Bluetooth</b><small></small></div></button>
-    </div>
     <div class="sl" id="sBri"><div class="h">Яркость<span></span></div><div class="r"><button tabindex="-1"></button><input type="range" min="1" max="100" aria-label="Яркость"></div></div>
     <div class="sl" id="sVol"><div class="h">Громкость<span></span></div><div class="r"><button title="Выключить звук"></button><input type="range" min="0" max="100" aria-label="Громкость"></div></div>
     <button class="t" id="tBat"><span class="c"></span><div><b></b><small></small></div></button>
@@ -80,7 +94,7 @@
   (async () => {
     await GD.init();
     const $ = (i) => document.getElementById(i), ln = Icons.line, body = document.body;
-    let s = await api.sysState() || {}, open = false;
+    let s = await api.sysState() || {}, cur = null; // cur — какое окошко открыто: m питание, w Wi-Fi, b Bluetooth, p звук и экран
     const hold = { vol: 0, bri: 0 }; // пока двигают ползунок, ответы Windows его не дёргают
     const put = (n, h) => { if (n._h !== h) { n._h = h; n.innerHTML = h; } };
     const volIc = (v) => v.mute || !v.v ? 'vol0' : v.v < 50 ? 'vol1' : 'vol2';
@@ -91,17 +105,16 @@
       const c = GD.cfg.bar || {}, pc = (x) => c.percent === false ? '' : `<span>${x}%</span>`;
       put($('app'), c.app === false ? '' : GD.esc(s.app || ''));
       const lang = $('lang'); lang.hidden = c.lang === false || !s.lang; put(lang, s.lang || '');
-      const lan = s.net && !s.net.wlan, on = s.wifi !== false && s.net && s.net.wlan;
-      const w = $('wifi'); w.hidden = s.wifi == null && !s.net; w.classList.toggle('off', !lan && !on); put(w, ln(lan ? 'lan' : on ? 'wifi' : 'wifi0', 18)); w.title = s.net ? s.net.name : 'Нет сети';
-      const b = $('bt'); b.hidden = s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17)); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
+      const net = s.net || {}, wf = s.wifi !== false ? net.wifi : null, nm = (x) => `<span class="nm">${GD.esc(x)}</span>`;
+      const w = $('wifi'); w.hidden = s.wifi == null && !wf; w.classList.toggle('off', !wf); put(w, ln(wf ? 'wifi' : 'wifi0', 18) + nm(wf ? wf.name : 'Wi-Fi')); w.title = wf ? 'Wi-Fi: ' + wf.name : s.wifi === false ? 'Wi-Fi выключен' : 'Wi-Fi не подключён';
+      const b = $('bt'); b.hidden = s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17) + nm('Bluetooth')); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
       const br = $('bri'); br.hidden = s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
       const v = $('vol'); v.hidden = !s.vol; if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
       const bt = $('bat'); bt.hidden = !s.bat;
       if (s.bat) { put(bt, `<span class="bat ${s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
-      if (!open) return;
-      const tw = $('tWifi'), tb = $('tBt'), sub = (n, t) => put(n.querySelector('small'), GD.esc(t));
-      tw.hidden = s.wifi == null; tw.classList.toggle('on', !!s.wifi); put(tw.querySelector('.c'), ln('wifi', 19)); sub(tw, !s.wifi ? 'Выключен' : on ? s.net.name : lan ? 'Включён, сеть по кабелю' : 'Не подключён');
-      tb.hidden = s.bt == null; tb.classList.toggle('on', !!s.bt); put(tb.querySelector('.c'), ln('bt', 18)); sub(tb, s.bt ? 'Включён' : 'Выключен');
+      if (cur === 'w') drawWifi(); if (cur === 'b') drawBt();
+      if (cur !== 'p') return;
+      const sub = (n, t) => put(n.querySelector('small'), GD.esc(t));
       for (const [k, id, val, ic] of [['bri', 'sBri', s.bri, 'sun'], ['vol', 'sVol', s.vol && s.vol.v, s.vol ? volIc(s.vol) : 'vol1']]) {
         const n = $(id), i = n.querySelector('input'); n.hidden = val == null; if (val == null) continue;
         put(n.querySelector('.r button'), ln(ic, 19)); put(n.querySelector('.h span'), k === 'vol' && s.vol.mute ? 'Без звука' : val + '%');
@@ -112,23 +125,121 @@
       hits();
     }
     /* Питание: срабатывает сразу, без вопросов */
-    let pw = false;
     const PW = ['sleep', 'restart', 'off'], pbtn = (k) => document.querySelector(`[data-pw="${k}"]`);
-    async function menu(v) { if (v === pw) return; if (v) await toggle(false); pw = v; body.classList.toggle('pw', v); $('pw').classList.toggle('on', v); hs = ''; api.barOpen(v); hits(); setTimeout(hits, 260); }
     let hs = '';
+    const BTN = { m: ['pw'], w: ['wifi'], b: ['bt'], p: ['bri', 'vol', 'bat'] };
     function hits() {
       if (!api.setHitRects) return;
-      const r = $('p').getBoundingClientRect(), a = [{ x: 0, y: 0, w: innerWidth, h: 32 }]; if (pw) { const q = $('m').getBoundingClientRect(); a.push({ x: Math.floor(q.x), y: Math.floor(q.y) - 8, w: Math.ceil(q.width), h: Math.ceil(q.height) + 8 }); } if (open) a.push({ x: Math.floor(r.x), y: Math.floor(r.y) - 8, w: Math.ceil(r.width), h: Math.ceil(r.height) + 8 }); const k = JSON.stringify(a);
-      if (k !== hs) { hs = k; api.setHitRects(a); }
+      const a = [{ x: 0, y: 0, w: innerWidth, h: 32 }];
+      if (cur) { const q = $(cur), h = q.offsetHeight; a.push({ x: q.offsetLeft, y: q.offsetTop - 8, w: q.offsetWidth, h: h + 8 }); }
+      const k = JSON.stringify(a); if (k !== hs) { hs = k; api.setHitRects(a); }
     }
-    async function toggle(v) {
-      if (v === open) return;
-      if (v) await menu(false);
-      open = v;
-      if (v) { hs = ''; body.classList.add('open'); draw(); await api.barOpen(true); setTimeout(hits, 60); setTimeout(hits, 300); }
-      else { body.classList.remove('open'); api.barOpen(false); hits(); }
-      for (const i of ['wifi', 'bt', 'bri', 'vol', 'bat']) $(i).classList.toggle('on', v);
+    let seq = Date.now();
+    function panel(k) {
+      if (k === cur) return;
+      const old = cur; cur = k; hs = '';
+      for (const x in BTN) { $(x).classList.toggle('show', x === k); for (const i of BTN[x]) $(i).classList.toggle('on', x === k); }
+      if (k && k !== 'm') { // окошко — под своей кнопкой
+        const n = $(k), l = BTN[k].map((i) => $(i)).filter((x) => !x.hidden).map((x) => x.getBoundingClientRect()), c = l.length ? (l[0].left + l[l.length - 1].right) / 2 : innerWidth;
+        n.style.right = 'auto'; n.style.left = Math.round(Math.max(10, Math.min(innerWidth - n.offsetWidth - 10, c - n.offsetWidth / 2))) + 'px';
+      }
+      if (old === 'w') { wi.ask = null; wi.pass = ''; wi.eye = false; keys(false); }
+      if (old === 'b') { api.btScan(false); bl.found = []; bl.scan = false; }
+      api.barOpen(!!k, ++seq);
+      if (k === 'w') loadWifi(); if (k === 'b') loadBt();
+      draw(); hits();
     }
+    const flip = (k) => panel(cur === k ? null : k);
+    let keyOn = false;
+    const keys = (v) => { if (v !== keyOn) { keyOn = v; api.barFocus(v); } };
+
+    /* ---------- Wi-Fi ---------- */
+    const wi = { list: null, err: '', busy: '', msg: {}, ask: null, scan: false };
+    async function loadWifi() {
+      if (s.wifi === false) return;
+      const get = async (scan) => { wi.scan = scan; drawWifi(); const r = await api.wifiList(scan) || {}; wi.scan = false; wi.err = r.err || ''; if (r.list) wi.list = r.list; if (cur === 'w') drawWifi(); };
+      await get(false); if (cur === 'w' && !wi.err) await get(true);
+    }
+    async function join(n, pass) {
+      if (wi.busy) return;
+      wi.busy = n; wi.msg = {}; if (pass) wi.pass = pass; drawWifi();
+      const r = await api.wifiConnect(n, pass || '') || {};
+      wi.busy = '';
+      if (r.ok) { wi.ask = null; wi.pass = ''; keys(false); } else { wi.msg[n] = r.err || 'Не получилось'; wi.ask = r.pass ? n : null; if (wi.ask) keys(true); }
+      const l = await api.wifiList(false) || {}; if (l.list) wi.list = l.list;
+      if (cur === 'w') drawWifi(); else keys(false);
+    }
+    function drawWifi() {
+      const inp = $('w').querySelector('input'), val = inp ? inp.value : wi.pass || '', row = (n, i) => {
+        const busy = wi.busy === n.ssid, m = wi.msg[n.ssid], ask = wi.ask === n.ssid;
+        const sub = busy ? 'Подключаюсь…' : m ? m : n.on ? 'Подключено' : n.kind === 'open' ? 'Без пароля' : n.kind === 'other' ? 'Вход через Windows' : n.known ? 'Сохранена' : 'Нужен пароль';
+        return `<div class="it ${n.on ? 'on' : ''}"><div class="r">${ln(n.bars > 2 ? 'wifi' : n.bars > 1 ? 'wifi2' : 'wifi1', 19)}<div class="x"><b>${GD.esc(n.ssid)}</b><small class="${m && !busy ? 'er' : ''}">${GD.esc(sub)}</small></div>${ask ? '' : `<button class="bt" data-i="${i}" ${wi.busy ? 'disabled' : ''}>${n.on ? 'Отключить' : 'Подключить'}</button>`}</div>${ask ? `<form class="pwd"><input type="password" placeholder="Пароль от Wi-Fi" maxlength="64" autocomplete="off" spellcheck="false" ${busy ? 'disabled' : ''}><button type="button" class="bt" data-eye>${wi.eye ? 'Скрыть' : 'Показать'}</button><button class="bt pr" ${busy ? 'disabled' : ''}>ОК</button></form>` : ''}</div>`;
+      };
+      const l = wi.list || [], on = l.filter((n) => n.on || (n.known && !n.on)), other = l.filter((n) => !n.on && !n.known);
+      const list = s.wifi === false ? '<div class="em">Wi-Fi выключен</div>'
+        : wi.err === 'location' ? '<div class="em">Windows прячет список сетей, пока выключена геолокация. Включи её, или открой список сетей самой Windows.<br><button class="bt pr" data-do="wifis">Список Windows</button><button class="bt" data-do="loc">Геолокация</button></div>'
+        : wi.err ? '<div class="em">Не получилось узнать, какие сети рядом<br><button class="bt pr" data-do="wifis">Список Windows</button></div>'
+        : !wi.list ? '<div class="em">Ищу сети…</div>' : !l.length ? '<div class="em">Рядом нет сетей</div>'
+        : `<div class="ls">${on.length ? '<h4>Мои сети</h4>' + on.map((n) => row(n, l.indexOf(n))).join('') : ''}${other.length ? '<h4>Другие сети</h4>' + other.map((n) => row(n, l.indexOf(n))).join('') : ''}</div>`;
+      const h = `<div class="hd"><b>Wi-Fi</b><button class="ib ${wi.scan ? 'spin' : ''}" data-re title="Обновить">${ln('refresh', 17)}</button><button class="tg ${s.wifi ? 'on' : ''}" data-tg title="Включить или выключить Wi-Fi"></button></div>${list}<button class="ft" data-do="wifi">Настройки Wi-Fi в Windows</button>`;
+      const box = $('w'), top = box.querySelector('.ls') ? box.querySelector('.ls').scrollTop : 0;
+      if (box._h === h) return; // ничего не изменилось — поле с паролем не трогаем
+      put(box, h); if (box.querySelector('.ls')) box.querySelector('.ls').scrollTop = top;
+      box.querySelector('[data-re]').onclick = loadWifi;
+      box.querySelector('[data-tg]').onclick = () => { const v = !s.wifi; api.sysDo('wf:' + (v ? 1 : 0)); s.wifi = v; if (!v && s.net) s.net.wifi = null; wi.list = null; wi.ask = null; hold.wifi = Date.now() + 4000; draw(); if (v) setTimeout(() => cur === 'w' && loadWifi(), 2500); };
+      box.querySelectorAll('[data-do]').forEach((b) => b.onclick = () => { panel(null); api.sysDo(b.dataset.do); });
+      box.querySelectorAll('[data-i]').forEach((b) => b.onclick = async () => {
+        const n = l[+b.dataset.i]; wi.msg = {}; wi.pass = '';
+        if (n.on) { wi.busy = n.ssid; await api.wifiOff(); wi.busy = ''; return loadWifi(); }
+        if (n.kind === 'other' && !n.known) { panel(null); return api.sysDo('wifis'); }
+        if (n.known || n.kind === 'open') return join(n.ssid);
+        wi.ask = n.ssid; keys(true); drawWifi();
+      });
+      const f = box.querySelector('form');
+      if (f) {
+        const i = f.querySelector('input'); i.type = wi.eye ? 'text' : 'password'; i.value = val; i.oninput = () => { wi.pass = i.value; };
+        f.onsubmit = (e) => { e.preventDefault(); join(wi.ask, i.value); };
+        f.querySelector('[data-eye]').onclick = () => { wi.eye = !wi.eye; drawWifi(); };
+        const foc = () => { if (i.isConnected && !i.disabled) i.focus(); }; foc(); setTimeout(foc, 120);
+      }
+      hits();
+    }
+
+    /* ---------- Bluetooth ---------- */
+    const bl = { list: null, found: [], busy: '', msg: {}, scan: false, pin: null };
+    async function loadBt() { if (!s.bt) return; bl.list = await api.btList() || []; if (cur === 'b') drawBt(); }
+    function scanBt() { bl.scan = true; bl.found = []; api.btScan(true); drawBt(); }
+    async function doBt(id, f) {
+      if (bl.busy) return;
+      bl.busy = id; bl.msg = {}; drawBt();
+      const r = await f() || {}; bl.busy = ''; bl.pin = null;
+      if (r.err) bl.msg[id] = r.err; else bl.found = bl.found.filter((d) => d.id !== id);
+      bl.list = await api.btList() || bl.list; if (cur === 'b') drawBt();
+    }
+    function drawBt() {
+      const row = (d, k) => {
+        const busy = bl.busy === d.id, m = bl.msg[d.id], sub = busy ? (k === 'f' ? 'Добавляю…' : d.on ? 'Отключаю…' : 'Подключаюсь…') : m || (k === 'f' ? 'Новое устройство' : d.on ? 'Подключено' : 'Не подключено');
+        const btn = d.on && !d.audio ? '' : `<button class="bt" data-k="${k}" data-id="${GD.esc(d.id)}" ${bl.busy ? 'disabled' : ''}>${k === 'f' ? 'Добавить' : d.on ? 'Отключить' : 'Подключить'}</button>`;
+        const pin = busy && bl.pin ? `<div class="pwd"><div class="x"><b>Код: ${GD.esc(bl.pin.pin)}</b><small>${bl.pin.ask ? 'На устройстве такой же?' : 'Введи его на устройстве'}</small></div>${bl.pin.ask ? '<button class="bt" data-a="0">Нет</button><button class="bt pr" data-a="1">Да</button>' : ''}</div>` : '';
+        return `<div class="it ${d.on ? 'on' : ''}"><div class="r">${ln(d.audio ? 'head' : 'bt', 18)}<div class="x"><b>${GD.esc(d.name || 'Без имени')}</b><small class="${m && !busy ? 'er' : ''}">${GD.esc(sub)}</small></div>${btn}</div>${pin}</div>`;
+      };
+      const mine = bl.list || [], fresh = bl.found.filter((d) => !mine.some((x) => x.id === d.id));
+      const list = !s.bt ? '<div class="em">Bluetooth выключен</div>' : !bl.list ? '<div class="em">Смотрю устройства…</div>'
+        : `<div class="ls">${mine.length ? '<h4>Мои устройства</h4>' + mine.map((d) => row(d, 'm')).join('') : bl.scan ? '' : '<div class="em">Здесь пока нет устройств. Нажми «Добавить новое», чтобы найти наушники, колонку или мышку.</div>'}${bl.scan || fresh.length ? '<h4>Новые</h4>' + fresh.map((d) => row(d, 'f')).join('') + (bl.scan && !fresh.length ? '<div class="em">Ищу… Включи на устройстве режим подключения</div>' : '') : ''}</div>`;
+      const h = `<div class="hd"><b>Bluetooth</b><button class="tg ${s.bt ? 'on' : ''}" data-tg title="Включить или выключить Bluetooth"></button></div>${list}${s.bt ? `<button class="t" data-scan ${bl.scan || bl.busy ? 'disabled' : ''}><span class="c">${ln('search', 17)}</span><div><b>${bl.scan ? 'Ищу устройства…' : 'Добавить новое'}</b></div></button>` : ''}<button class="ft" data-do>Настройки Bluetooth в Windows</button>`;
+      const box = $('b'), top = box.querySelector('.ls') ? box.querySelector('.ls').scrollTop : 0;
+      if (box._h === h) return;
+      put(box, h); if (box.querySelector('.ls')) box.querySelector('.ls').scrollTop = top;
+      box.querySelector('[data-tg]').onclick = () => { const v = !s.bt; api.sysDo('bt:' + (v ? 1 : 0)); s.bt = v; bl.list = null; bl.found = []; hold.bt = Date.now() + 4000; draw(); if (v) setTimeout(() => cur === 'b' && loadBt(), 1800); };
+      box.querySelector('[data-do]').onclick = () => { panel(null); api.sysDo('bt'); };
+      const sc = box.querySelector('[data-scan]'); if (sc) sc.onclick = scanBt;
+      box.querySelectorAll('[data-id]').forEach((b) => b.onclick = () => { const id = b.dataset.id, d = mine.find((x) => x.id === id); doBt(id, () => b.dataset.k === 'f' ? api.btPair(id) : api.btConnect(id, !d.on)); });
+      box.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { bl.pin = null; api.btAnswer(b.dataset.a === '1'); drawBt(); });
+      hits();
+    }
+    api.on('bt:found', (l) => { bl.found = l; if (cur === 'b') drawBt(); });
+    api.on('bt:done', () => { bl.scan = false; if (cur === 'b') drawBt(); });
+    api.on('bt:pin', (p) => { bl.pin = p; if (cur === 'b') drawBt(); });
     // send: шлём значение не чаще 20 раз в секунду, последнее — обязательно
     const q = {};
     function send(k, val) {
@@ -144,30 +255,25 @@
     $('sVol').querySelector('input').oninput = (e) => send('vol', +e.target.value);
     $('sBri').querySelector('input').oninput = (e) => send('bri', +e.target.value);
     $('sVol').querySelector('.r button').onclick = () => { s.vol.mute = !s.vol.mute; hold.vol = Date.now() + 900; draw(); api.sysDo('mute'); };
-    for (const i of ['wifi', 'bt', 'bri', 'vol', 'bat']) $(i).onclick = () => toggle(!open);
+    for (const k in BTN) for (const i of BTN[k]) $(i).onclick = () => flip(k);
     $('lang').onclick = () => api.sysDo('lang');
-    $('clock').onclick = () => { toggle(false); api.sysDo('notify'); };
-    $('tWifi').onclick = () => { api.sysDo('wf:' + (s.wifi ? 0 : 1)); s.wifi = !s.wifi; if (!s.wifi) s.net = null; draw(); };
-    $('tBt').onclick = () => { api.sysDo('bt:' + (s.bt ? 0 : 1)); s.bt = !s.bt; draw(); };
-    $('tWifi').oncontextmenu = $('wifi').oncontextmenu = (e) => { e.preventDefault(); toggle(false); api.sysDo('wifi'); };
-    $('tBt').oncontextmenu = $('bt').oncontextmenu = (e) => { e.preventDefault(); toggle(false); api.sysDo('bt'); };
-    $('tBat').onclick = () => { toggle(false); api.sysDo('power'); };
-    $('tBell').onclick = () => { toggle(false); api.sysDo('notify'); };
-    $('tTray').onclick = () => { toggle(false); api.sysDo('peek'); };
-    $('pw').onclick = () => menu(!pw);
-    for (const k of PW) pbtn(k).onclick = () => { menu(false); api.sysDo('pw:' + k); };
+    $('clock').onclick = () => { panel(null); api.sysDo('notify'); };
+    $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
+    $('tBell').onclick = () => { panel(null); api.sysDo('notify'); };
+    $('tTray').onclick = () => { panel(null); api.sysDo('peek'); };
+    for (const k of PW) pbtn(k).onclick = () => { panel(null); api.sysDo('pw:' + k); };
     put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
     put($('tBell').querySelector('.c'), ln('bell', 18)); put($('tTray').querySelector('.c'), ln('tray', 18));
     addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') { toggle(false); menu(false); } });
-    api.on('bar:close', () => { toggle(false); menu(false); });
-    api.on('bar:vis', (v) => { if (!v) { toggle(false); menu(false); } body.classList.toggle('vis', v); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') panel(null); });
+    api.on('bar:close', () => panel(null));
+    api.on('bar:vis', (v) => { if (!v) panel(null); body.classList.toggle('vis', v); });
     hits();
-    api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; draw(); });
+    api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; if (hold.wifi > n) s.wifi = old.wifi; if (hold.bt > n) s.bt = old.bt; draw(); });
     GD.on('config', draw);
     const D = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
     (function tick() { const d = new Date(); put($('clock'), `${D[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}&nbsp;&nbsp;${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); setTimeout(tick, 1000 - d.getMilliseconds()); })();
-    draw(); GD.updateGlass();
+    addEventListener('resize', hits); draw(); GD.updateGlass();
   })();
   </script>
 </body>

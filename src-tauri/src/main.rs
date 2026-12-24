@@ -4,6 +4,8 @@
 mod apps;
 mod audio;
 mod sys;
+mod bar;
+mod net;
 mod defaults;
 mod media;
 mod win;
@@ -59,6 +61,10 @@ struct St {
     covered: AtomicBool,
     peek: Mutex<Option<Instant>>,
     bar_open: AtomicBool,
+    bar_seq: Mutex<f64>,
+    bar_key: AtomicBool,
+    bt_scan: AtomicBool,
+    bt_ans: Mutex<Option<Sender<bool>>>,
 }
 /// Живой фон панели: спрятана ли она из снимков, когда последний раз спрашивали и какой был кадр
 #[derive(Default)]
@@ -297,12 +303,11 @@ fn sync_dock(app: &AppHandle) {
 }
 
 /* ---------------- Верхняя полоска ---------------- */
-const BAR_H: f64 = 32.0;
 fn bar_on(s: &St) -> bool { s.cfg.lock().unwrap()["bar"]["enabled"].as_bool().unwrap_or(true) }
 fn sync_bar(app: &AppHandle) {
     let s = st(app);
     let existing = app.get_webview_window("bar");
-    if !bar_on(&s) { if let Some(w) = existing { let _ = w.destroy(); } s.bar_open.store(false, SeqCst); s.bar_vis.store(false, SeqCst); return; }
+    if !bar_on(&s) { if let Some(w) = existing { let _ = w.destroy(); } s.bar_open.store(false, SeqCst); s.bar_vis.store(false, SeqCst); s.inside.lock().unwrap().remove("bar"); s.hits.lock().unwrap().remove("bar"); return; }
     let m = mon(app);
     let h = (520.0 * m.scale).round() as u32;
     let place = |w: &WebviewWindow| { let _ = w.set_position(PhysicalPosition::new(m.x, m.y)); let _ = w.set_size(PhysicalSize::new(m.w as u32, h)); emit_pos(app, w); };
@@ -343,7 +348,61 @@ fn fix_area(app: &AppHandle) {
     if y > m.y || (y + h - bottom).abs() > 2 || x > m.x || w < m.w { win::set_work_area((m.x, m.y, m.x + m.w, bottom)); }
 }
 #[tauri::command]
-fn bar_open(app: AppHandle, v: bool) { st(&app).bar_open.store(v, SeqCst); }
+fn bar_open(app: AppHandle, v: bool, n: f64) {
+    // сообщения из окна могут прийти не по порядку — слушаем только самое новое
+    let s = st(&app);
+    let mut last = s.bar_seq.lock().unwrap();
+    if n > *last { *last = n; s.bar_open.store(v, SeqCst); }
+    drop(last);
+    if !v { s.bt_scan.store(false, SeqCst); bar_keys(&app, false); }
+}
+/// Клавиатура для поля с паролем; потом фокус возвращается программе, где работали
+fn bar_keys(app: &AppHandle, v: bool) {
+    let s = st(app);
+    if s.bar_key.swap(v, SeqCst) == v { return; }
+    let Some(w) = app.get_webview_window("bar") else { return };
+    let Some(h) = hwnd_of(&w) else { return };
+    let back = !v && win::fg_hwnd() == h.0 as isize;
+    win::allow_focus(h, v);
+    if v { let wv: &tauri::Webview = w.as_ref(); let _ = wv.set_focus(); }
+    else if back { win::activate(*s.last_fg.lock().unwrap()); }
+}
+#[tauri::command]
+fn bar_focus(app: AppHandle, v: bool) { bar_keys(&app, v); }
+async fn heavy<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tauri::async_runtime::spawn_blocking(move || { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); } f() }).await.ok()
+}
+fn poke(app: &AppHandle) { if let Some(tx) = st(app).sys_tx.lock().unwrap().as_ref() { let _ = tx.send("poll".into()); } }
+#[tauri::command]
+async fn wifi_list(scan: bool) -> Value { heavy(move || net::wifi_list(scan)).await.unwrap_or(Value::Null) }
+#[tauri::command]
+async fn wifi_connect(app: AppHandle, ssid: String, pass: String) -> Value { let r = heavy(move || net::wifi_connect(&ssid, &pass)).await.unwrap_or(Value::Null); poke(&app); r }
+#[tauri::command]
+async fn wifi_off(app: AppHandle) { heavy(|| { net::wifi_disconnect(); std::thread::sleep(Duration::from_millis(700)); }).await; poke(&app); }
+#[tauri::command]
+async fn bt_list() -> Value { heavy(net::bt_list).await.unwrap_or(json!([])) }
+#[tauri::command]
+async fn bt_connect(id: String, on: bool) -> Value { heavy(move || net::bt_connect(&id, on)).await.unwrap_or(Value::Null) }
+#[tauri::command]
+async fn bt_scan(app: AppHandle, on: bool) {
+    if st(&app).bt_scan.swap(on, SeqCst) || !on { return; }
+    let (a, b) = (app.clone(), app.clone());
+    heavy(move || net::bt_scan(|l| { let _ = a.emit_to("bar", "bt:found", l); }, || !st(&b).bt_scan.load(SeqCst))).await;
+    st(&app).bt_scan.store(false, SeqCst);
+    let _ = app.emit_to("bar", "bt:done", ());
+}
+#[tauri::command]
+async fn bt_pair(app: AppHandle, id: String) -> Value {
+    st(&app).bt_scan.store(false, SeqCst);
+    heavy(move || net::bt_pair(&id, move |pin, confirm| {
+        let (tx, rx) = channel::<bool>();
+        *st(&app).bt_ans.lock().unwrap() = Some(tx);
+        let _ = app.emit_to("bar", "bt:pin", json!({ "pin": pin, "ask": confirm }));
+        !confirm || rx.recv_timeout(Duration::from_secs(40)).unwrap_or(false)
+    })).await.unwrap_or(Value::Null)
+}
+#[tauri::command]
+fn bt_answer(app: AppHandle, v: bool) { if let Some(tx) = st(&app).bt_ans.lock().unwrap().take() { let _ = tx.send(v); } }
 #[tauri::command]
 fn sys_state(app: AppHandle) -> Value { st(&app).last_sys.lock().unwrap().clone() }
 #[tauri::command]
@@ -365,6 +424,8 @@ fn sys_do(app: AppHandle, action: String) {
         }); }
         "lib" => open_library(&app),
         "wifi" => { win::shell_open("ms-settings:network-wifi"); }
+        "wifis" => { win::shell_open("ms-availablenetworks:"); }
+        "loc" => { win::shell_open("ms-settings:privacy-location"); }
         "bt" => { win::shell_open("ms-settings:bluetooth"); }
         "power" => { win::shell_open("ms-settings:batterysaver"); }
         "peek" => { *s.peek.lock().unwrap() = Some(Instant::now()); win::taskbar(true); }
@@ -1079,7 +1140,7 @@ fn start_threads(app: &AppHandle) {
     // 1) Где мышь: включаем «ловлю» кликов только над виджетами и доком
     let a = app.clone();
     let mut last_cur = (i32::MIN, i32::MIN);
-    let (mut near, mut away, mut was_down) = (0u32, 0u32, false);
+    let mut bar = bar::Bar::new();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(35));
         let s = st(&a);
@@ -1101,32 +1162,44 @@ fn start_threads(app: &AppHandle) {
                 (cx as f64) >= x0 && (cx as f64) <= x0 + r.w * sc && (cy as f64) >= y0 && (cy as f64) <= y0 + r.h * sc
             });
             let prev = s.inside.lock().unwrap().get(label).cloned().unwrap_or(false);
+            if label == "bar" && prev && sys::mouse_down() { continue; } // тянут ползунок — не отпускаем мышь
             if inside != prev {
                 s.inside.lock().unwrap().insert(label.into(), inside);
-                if let Some(w) = a.get_webview_window(label) { let _ = w.set_ignore_cursor_events(!inside); }
+                if let Some(w) = a.get_webview_window(label) {
+                    // у верхней панели меняем только «пропускать клики»: общий способ заодно прятал само окно
+                    if label == "bar" { if let Some(h) = hwnd_of(&w) { win::click_through(h, !inside); } }
+                    else { let _ = w.set_ignore_cursor_events(!inside); }
+                }
                 let _ = a.emit_to(label, "hit", inside);
             }
         }
         // верхняя полоска: выезжает, когда мышь задержалась у верхнего края, и уезжает, когда ушла
         let geo = s.geo.lock().unwrap().get("bar").cloned();
         if let (Some((_, wy, sc)), Some(w)) = (geo, a.get_webview_window("bar")) {
-            let (vis, open) = (s.bar_vis.load(SeqCst), s.bar_open.load(SeqCst));
-            let full = s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst);
-            let down = sys::mouse_down();
-            let y = cy - wy;
-            near = if y <= 1 && y > -50 && !down && !full { near + 1 } else { 0 };
-            if open && down && !was_down && !s.inside.lock().unwrap().get("bar").cloned().unwrap_or(false) { let _ = a.emit_to("bar", "bar:close", ()); }
-            was_down = down;
-            away = if vis && !open && (full || y as f64 > (BAR_H + 6.0) * sc) { away + 1 } else { 0 };
-            if near >= 7 && away == 0 && !vis {
-                s.bar_vis.store(true, SeqCst);
-                if let Some(h) = hwnd_of(&w) { win::show_quiet(h, true); }
-                let _ = a.emit_to("bar", "bar:vis", true);
-                if let Some(tx) = s.sys_tx.lock().unwrap().as_ref() { let _ = tx.send("poll".into()); }
+            let h = hwnd_of(&w);
+            let acts = bar.step(bar::In {
+                y: (cy - wy) as f64 / sc,
+                inside: s.inside.lock().unwrap().get("bar").cloned().unwrap_or(false),
+                down: sys::mouse_down(),
+                full: s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst),
+                open: s.bar_open.load(SeqCst),
+                real: h.map(win::is_visible).unwrap_or(false),
+            });
+            for act in acts {
+                match act {
+                    bar::Act::Show => {
+                        s.bar_open.store(false, SeqCst);
+                        if let Some(h) = h { win::show_quiet(h, true); }
+                        let _ = a.emit_to("bar", "bar:vis", true);
+                        if let Some(tx) = s.sys_tx.lock().unwrap().as_ref() { let _ = tx.send("poll".into()); }
+                    }
+                    bar::Act::SlideIn => { let _ = a.emit_to("bar", "bar:vis", true); }
+                    bar::Act::ClosePanel => { s.bar_open.store(false, SeqCst); let _ = a.emit_to("bar", "bar:close", ()); }
+                    bar::Act::SlideOut => { s.bar_open.store(false, SeqCst); let _ = a.emit_to("bar", "bar:vis", false); }
+                    bar::Act::Gone => { s.bar_open.store(false, SeqCst); if let Some(h) = h { win::show_quiet(h, false); } let _ = a.emit_to("bar", "bar:vis", false); }
+                }
             }
-            if away == 9 { let _ = a.emit_to("bar", "bar:vis", false); }
-            if away >= 9 && y <= 1 && !full { away = 0; let _ = a.emit_to("bar", "bar:vis", true); }
-            if away >= 18 { away = 0; s.bar_vis.store(false, SeqCst); if let Some(h) = hwnd_of(&w) { win::show_quiet(h, false); } }
+            s.bar_vis.store(bar.shown(), SeqCst);
         }
     });
 
@@ -1576,7 +1649,7 @@ fn main() {
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
                 fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
                 back: Mutex::new(Back::default()), run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
-                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false),
+                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false), bar_seq: Mutex::new(0.0), bar_key: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
             });
             app.manage(state.clone());
             save(&state);
@@ -1613,7 +1686,7 @@ fn main() {
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
-            dock_backdrop, dock_pin, apps_pin, bar_open, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+            dock_backdrop, dock_pin, apps_pin, bar_open, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
         .expect("GlassDesk: не удалось запуститься")

@@ -1270,7 +1270,7 @@ dependencies = [
 
 [[package]]
 name = "glassdesk"
-version = "2.6.3"
+version = "2.7.0"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -1282,6 +1282,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "windows 0.61.3",
+ "windows-collections 0.2.0",
 ]
 
 [[package]]

@@ -102,14 +102,20 @@ pub fn set_radio(bt: bool, on: bool) {
     let _ = Radio::RequestAccessAsync().and_then(|o| o.get());
     if let Some(r) = radio(if bt { RadioKind::Bluetooth } else { RadioKind::WiFi }) { let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|o| o.get()); }
 }
-/// Сеть: имя, это Wi-Fi или кабель, сила сигнала
+/// Wi-Fi, к которому подключены (даже если интернет идёт через VPN или кабель), и подключён ли кабель
 pub fn network() -> Value {
-    (|| -> windows::core::Result<Value> {
-        let p = NetworkInformation::GetInternetConnectionProfile()?;
-        let wlan = p.IsWlanConnectionProfile().unwrap_or(false);
-        let bars = p.GetSignalBars().and_then(|b| b.Value()).map(|b| json!(b)).unwrap_or(Value::Null);
-        Ok(json!({ "name": p.ProfileName()?.to_string(), "wlan": wlan, "bars": bars }))
-    })().unwrap_or(Value::Null)
+    let (mut wifi, mut lan) = (Value::Null, false);
+    if let Ok(l) = NetworkInformation::GetConnectionProfiles() {
+        for i in 0..l.Size().unwrap_or(0) {
+            let Ok(p) = l.GetAt(i) else { continue };
+            if p.GetNetworkConnectivityLevel().map(|v| v.0 == 0).unwrap_or(true) { continue; }
+            if p.IsWlanConnectionProfile().unwrap_or(false) {
+                let bars = p.GetSignalBars().and_then(|b| b.Value()).map(|b| json!(b)).unwrap_or(Value::Null);
+                wifi = json!({ "name": p.ProfileName().map(|n| n.to_string()).unwrap_or_default(), "bars": bars });
+            } else if p.NetworkAdapter().and_then(|a| a.IanaInterfaceType()).map(|t| t == 6).unwrap_or(false) { lan = true; }
+        }
+    }
+    json!({ "wifi": wifi, "lan": lan })
 }
 
 fn layout(h: isize) -> usize { unsafe { GetKeyboardLayout(GetWindowThreadProcessId(crate::win::hwnd_from(h), None)).0 as usize } }

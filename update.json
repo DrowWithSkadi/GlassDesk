@@ -1,8 +1,8 @@
 {
-  "version": "2.6.3",
-  "notes": "Выключение и перезагрузка с верхней панели срабатывают сразу, без вопроса.",
+  "version": "2.7.0",
+  "notes": "Верхняя панель больше не пропадает. Отдельные кнопки Wi-Fi и Bluetooth: можно подключаться к сетям и устройствам.",
   "exe": "GlassDesk.exe",
-  "sha256": "c7768a59ee28ef990ba6640d97f58130d038c879a9bc5d25755936d3f8c43260",
+  "sha256": "ba5d2df6b7dec33171fff490f29d4d66f8f99caf6815321f1ef50debce4f1e23",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"
