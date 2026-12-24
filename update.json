@@ -1,8 +1,8 @@
 {
-  "version": "2.7.0",
-  "notes": "Верхняя панель больше не пропадает. Отдельные кнопки Wi-Fi и Bluetooth: можно подключаться к сетям и устройствам.",
+  "version": "2.7.1",
+  "notes": "Кнопки на верхней панели снова нажимаются.",
   "exe": "GlassDesk.exe",
-  "sha256": "ba5d2df6b7dec33171fff490f29d4d66f8f99caf6815321f1ef50debce4f1e23",
+  "sha256": "aaaa910322803331bd5c52bf8536e7d2f955110fc492a385a106e5af51750844",
   "asar": "GlassDesk.asar",
   "minShell": "99.0.0",
   "full": "https://github.com/DrowWithSkadi/GlassDesk"

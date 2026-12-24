@@ -1200,6 +1200,8 @@ fn start_threads(app: &AppHandle) {
                 }
             }
             s.bar_vis.store(bar.shown(), SeqCst);
+            // панель на экране — каждый раз сверяем, что она ловит мышь там, где должна (если уже верно, ничего не меняется)
+            if bar.shown() { let on = s.inside.lock().unwrap().get("bar").cloned().unwrap_or(false); if let Some(h) = h { win::click_through(h, !on); } }
         }
     });
 

@@ -98,12 +98,13 @@ pub fn set_taskbar_autohide(v: bool) {
 }
 /// Показать или убрать окно, не отбирая фокус у программы, в которой работают
 pub fn is_visible(h: HWND) -> bool { unsafe { IsWindowVisible(h).as_bool() } }
-/// Пропускать клики сквозь окно. Меняем один признак и ничего больше
+/// Пропускать клики сквозь окно. Видимость и всё остальное не трогаем
 pub fn click_through(h: HWND, v: bool) {
     unsafe {
         let old = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        let t = WS_EX_TRANSPARENT.0 as isize;
-        let new = if v { old | t } else { old & !t } | WS_EX_LAYERED.0 as isize;
+        // оба признака вместе: «слоистое» окно без своей картинки Windows считает пустым, и клики летят сквозь него
+        let t = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+        let new = if v { old | t } else { old & !t };
         if new != old { SetWindowLongPtrW(h, GWL_EXSTYLE, new); let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED); }
     }
 }
