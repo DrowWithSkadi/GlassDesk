@@ -72,12 +72,42 @@ const fmtClock = (sec) => {
   const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
   return h ? `${h}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`;
 };
-function beep() {
-  try {
-    const ac = new AudioContext();
-    [0, 0.25, 0.5, 0.9, 1.15, 1.4].forEach((d, i) => { const os = ac.createOscillator(), g = ac.createGain(); os.frequency.value = [880, 1046, 1318][i % 3]; g.gain.setValueAtTime(0.0001, ac.currentTime + d); g.gain.exponentialRampToValueAtTime(0.2, ac.currentTime + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + d + 0.4); os.connect(g).connect(ac.destination); os.start(ac.currentTime + d); os.stop(ac.currentTime + d + 0.45); });
-  } catch (e) {}
-}
+/* Звонок таймера: играет по кругу, пока его не выключат — на самом виджете или на верхней панели */
+const Alarm = {
+  on: new Map(), ac: null, src: null,
+  // мелодия один раз записывается в память и крутится сама: даже если стол закрыт игрой, она не собьётся
+  async sound(loop) {
+    const T = 3.1, off = new OfflineAudioContext(1, Math.round(44100 * T), 44100);
+    [0, 0.25, 0.5, 0.9, 1.15, 1.4].forEach((d, i) => { const os = off.createOscillator(), g = off.createGain(); os.frequency.value = [880, 1046, 1318][i % 3]; g.gain.setValueAtTime(0.0001, d); g.gain.exponentialRampToValueAtTime(0.2, d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, d + 0.4); os.connect(g).connect(off.destination); os.start(d); os.stop(d + 0.45); });
+    const buf = await off.startRendering();
+    if (loop && !this.on.size) return; // пока готовили, уже выключили
+    this.hush();
+    const ac = this.ac = new AudioContext(), s = this.src = ac.createBufferSource();
+    s.buffer = buf; s.loop = loop; s.connect(ac.destination); s.start(); if (ac.state === 'suspended') ac.resume();
+    if (!loop) s.onended = () => ac.close();
+  },
+  hush() { if (this.src) { try { this.src.onended = null; this.src.stop(); this.ac.close(); } catch (e) {} } this.src = this.ac = null; },
+  start(el, name) {
+    const card = el.closest('.card'); if (!card) return;
+    const n = document.createElement('button'); n.className = 'alarm'; n.innerHTML = `${Icons.line('bell', 30)}<b></b><span>Выключить</span>`; n.querySelector('b').textContent = name;
+    n.onclick = (e) => { e.stopPropagation(); this.stop(card.dataset.id); }; n.ondblclick = (e) => e.stopPropagation();
+    const was = this.on.get(card.dataset.id); if (was) was.n.remove();
+    const first = !this.on.size;
+    this.on.set(card.dataset.id, { n, name }); card.appendChild(n); card.classList.add('ringing');
+    if (first) this.sound(true).catch(console.error);
+    this.tell();
+  },
+  stop(id) {
+    for (const [k, a] of [...this.on]) if (!id || k === id) { const c = a.n.closest('.card'); if (c) c.classList.remove('ringing'); a.n.remove(); this.on.delete(k); }
+    if (!this.on.size) this.hush();
+    this.tell();
+  },
+  tell() { const l = [...this.on.values()]; if (api.alarmSet) api.alarmSet(l.length ? l[l.length - 1].name : null); },
+};
+api.on('alarm:stop', () => Alarm.stop());
+// время вышло; late — сколько секунд назад (ноутбук спал или был выключен: тогда играем один раз, без повтора)
+function timeUp(el, name, sub, late) { if (late > 120) Alarm.sound(false).catch(() => {}); else Alarm.start(el, name); if (api.notify) api.notify(`${name} — время вышло ⏰`, sub); }
+
 const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const SIZE_NAMES = { small: 'Маленький', medium: 'Средний', large: 'Большой', xl: 'Широкий' };
@@ -95,7 +125,21 @@ const Cal = {
     if (m[7]) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
     return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)); // время с TZID считаем местным
   },
+  // пары из Tahvel: предмет, время, кабинет, учитель
+  parseTahvel(list, src) {
+    const seen = new Set(), out = [];
+    for (const e of list) {
+      const date = (e.date || '').slice(0, 10), time = (e.from || '').slice(0, 5); if (!date || !time) continue;
+      const title = (e.ru || e.et || 'Занятие').replace(/\s+/g, ' ').trim(), room = (e.rooms || []).filter(Boolean).join(', '), who = (e.teachers || []).filter(Boolean).join(', ');
+      const key = [date, time, title, room].join('|'); if (seen.has(key)) continue; seen.add(key);
+      out.push({ id: `${src.id}:${e.id}`, date, time, end: (e.to || '').slice(0, 5), title, room, who, note: (e.note || '').trim(), loc: [room && (/\d/.test(room) ? 'каб. ' + room : room), who].filter(Boolean).join(' · '), src: src.id, color: src.color, ext: true, lesson: true });
+    }
+    const g = (list.find((e) => e.group) || {}).group;
+    if (g && src.name === 'Расписание') setTimeout(() => api.setConfig({ calendars: this.list().map((c) => (c.id === src.id ? { ...c, name: g } : c)) }), 50);
+    return out;
+  },
   parse(text, src) {
+    if (text.startsWith('{')) { try { return this.parseTahvel(JSON.parse(text).tahvel || [], src); } catch (e) { return []; } }
     const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
     const raw = []; let cur = null;
     for (const ln of lines) {
@@ -257,7 +301,7 @@ function dayPopover(card, k) {
     const draw = () => {
       const list = Ev.on(k);
       box.querySelector('.pop-list').innerHTML = list.length
-        ? list.map((e) => `<div class="pe"${e.ext ? ` style="--c:${e.color}"` : ''}><span class="pt">${e.time || 'весь день'}</span><span class="pn">${GD.esc(e.title)}${e.loc ? `<small>${GD.esc(e.loc)}</small>` : ''}</span>${e.ext ? '' : `<button data-del="${e.id}" title="Удалить">×</button>`}</div>`).join('')
+        ? list.map((e) => `<div class="pe"${e.ext ? ` style="--c:${e.color}"` : ''}><span class="pt">${e.time || 'весь день'}${e.end ? `<small>до ${e.end}</small>` : ''}</span><span class="pn" title="${GD.esc(e.title)}">${GD.esc(e.title)}${e.loc ? `<small>${GD.esc(e.loc)}</small>` : ''}${e.note ? `<small>${GD.esc(e.note)}</small>` : ''}</span>${e.ext ? '' : `<button data-del="${e.id}" title="Удалить">×</button>`}</div>`).join('')
         : `<div class="pempty">Планов нет — добавь первый 👇</div>`;
       box.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => GD.leave(b.closest('.pe'), () => { Ev.remove(b.dataset.del); setTimeout(draw, 120); }));
     };
@@ -296,7 +340,7 @@ function calendarPanel(startKey) {
           <div class="cal-grid cp-grid">${monthGrid(view, sel)}</div>
           <div class="cp-legend">${Cal.list().filter((c) => c.on !== false).map((c) => `<span><i style="background:${c.color}"></i>${GD.esc(c.name)}</span>`).join('')}<span><i style="background:var(--accent)"></i>Мои планы</span></div></div>
         <div class="cp-right"><div class="cp-day">${GD.cap(date.toLocaleDateString(RU, { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
-          <div class="cp-list">${list.length ? list.map((e) => `<div class="cp-ev" style="--c:${e.ext ? e.color : 'var(--accent)'}"><div class="cp-t">${e.time || 'весь день'}${e.end ? `<small>${e.end}</small>` : ''}</div><div class="cp-n"><b>${GD.esc(e.title)}</b>${e.loc ? `<span>${GD.esc(e.loc)}</span>` : e.ext ? `<span>${GD.esc((Cal.list().find((c) => c.id === e.src) || {}).name || '')}</span>` : ''}</div>${e.ext ? '' : `<button data-del="${e.id}" title="Удалить">×</button>`}</div>`).join('') : '<div class="cp-empty">На этот день ничего нет</div>'}</div>
+          <div class="cp-list">${list.length ? list.map((e) => `<div class="cp-ev" style="--c:${e.ext ? e.color : 'var(--accent)'}"><div class="cp-t">${e.time || 'весь день'}${e.end ? `<small>${e.end}</small>` : ''}</div><div class="cp-n"><b title="${GD.esc(e.title)}">${GD.esc(e.title)}</b>${e.note ? `<span>${GD.esc(e.note)}</span>` : ''}${e.loc ? `<span>${GD.esc(e.loc)}</span>` : e.ext ? `<span>${GD.esc((Cal.list().find((c) => c.id === e.src) || {}).name || '')}</span>` : ''}</div>${e.ext ? '' : `<button data-del="${e.id}" title="Удалить">×</button>`}</div>`).join('') : '<div class="cp-empty">На этот день ничего нет</div>'}</div>
           <div class="pop-add cp-add"><input type="time" class="ptime"><input type="text" class="ptext" placeholder="Новый план…" maxlength="80"><button class="padd">＋</button></div></div></div>`;
       body.querySelectorAll('[data-day]').forEach((d) => d.onclick = () => { sel = d.dataset.day; drawCal(); GD.anim(body.querySelector('.cp-right'), 'a-fade', 400); GD.anim(body.querySelector(`[data-day="${sel}"]`), 'a-pop', 400); });
       body.querySelectorAll('[data-nav]').forEach((b) => b.onclick = () => {
@@ -317,17 +361,17 @@ function calendarPanel(startKey) {
       const prev = body.querySelector('.cs-list'), pos = new Map();
       if (prev) prev.querySelectorAll('[data-id]').forEach((n) => pos.set(n.dataset.id, 1));
       body.innerHTML = `<div class="cs">
-        <p class="cs-hint">Вставь ссылку на календарь в формате <b>iCal</b> (.ics или webcal://) — например, расписание из школьной системы, Google Календаря или Outlook. Уроки сами появятся в календаре и будут обновляться каждые 3 часа. Без интернета показывается последняя загруженная версия.</p>
+        <p class="cs-hint"><b>Школа в Tahvel:</b> открой <b>tahveltp.edu.ee</b>, выбери школу, «Õpperühmade tunniplaan», свою группу и вставь сюда адрес этой страницы. Ещё подходят ссылки <b>.ics</b> из Google Календаря и Outlook. Обновляется само каждые 3 часа, без интернета показывается последнее загруженное.</p>
         <div class="cs-list">${list.length ? list.map((c) => { const st = Cal.status[c.id] || {}; return `<div class="cs-i${c.on === false ? ' off' : ''}" data-id="${c.id}"><i class="cs-c" style="background:${c.color}"></i><div class="cs-n"><b>${GD.esc(c.name)}</b><span>${st.busy ? 'Загружаю…' : st.err && !st.events ? `<em>${GD.esc(st.err)}</em>` : st.events ? (st.err ? `<em>Обновить не вышло — показываю сохранённое.</em> ` : '') + `${st.events.length} ${GD.plural(st.events.length, 'событие', 'события', 'событий')}${st.at ? ' · обновлено ' + whenLabel(st.at).toLowerCase() : ''}` : 'Ещё не загружено'}</span><small>${GD.esc(c.url)}</small></div>
             <button class="sbtn" data-tog="${c.id}">${c.on === false ? 'Показать' : 'Скрыть'}</button><button class="sbtn" data-ref="${c.id}" title="Обновить">⟳</button><button class="sbtn red" data-rm="${c.id}" title="Удалить">×</button></div>`; }).join('') : '<div class="cp-empty">Пока нет ни одного расписания</div>'}</div>
-        <div class="cs-add"><input class="cs-url" placeholder="https://…/calendar.ics" spellcheck="false"><input class="cs-name" placeholder="Название (Школа)" maxlength="40"><button class="padd cs-go">Добавить</button></div><div class="cs-err"></div></div>`;
+        <div class="cs-add"><input class="cs-url" placeholder="Ссылка на расписание" spellcheck="false"><input class="cs-name" placeholder="Название (Школа)" maxlength="40"><button class="padd cs-go">Добавить</button></div><div class="cs-err"></div></div>`;
       if (prev) body.querySelectorAll('.cs-list [data-id]').forEach((n) => { if (!pos.has(n.dataset.id)) n.classList.add('a-enter'); });
       body.querySelectorAll('[data-tog]').forEach((b) => b.onclick = () => Cal.toggle(b.dataset.tog));
       body.querySelectorAll('[data-ref]').forEach((b) => b.onclick = () => { const c = Cal.list().find((x) => x.id === b.dataset.ref); if (c) Cal.load(c, true); });
       body.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => GD.leave(b.closest('.cs-i'), () => { Cal.remove(b.dataset.rm); setTimeout(drawSubs, 150); }));
       const u = body.querySelector('.cs-url'), nm = body.querySelector('.cs-name'), er = body.querySelector('.cs-err');
       const go = () => {
-        const v = u.value.trim();
+        let v = u.value.trim(); if (/^[\w.-]+\.[a-z]{2,}([/#?]|$)/i.test(v)) v = 'https://' + v; // адрес без https:// тоже подходит
         if (!/^(https?|webcal):\/\//i.test(v)) { er.textContent = 'Нужна ссылка, которая начинается с https:// или webcal://'; u.focus(); return; }
         Cal.add(v, nm.value); u.value = ''; nm.value = ''; er.textContent = '';
         setTimeout(drawSubs, 200);
@@ -397,7 +441,7 @@ Widgets.calendar = {
 /* ---------- Погода (Open-Meteo, без ключа) ---------- */
 const Weather = {
   async get(loc) {
-    const key = `gd-wx-${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}`;
+    const key = `gd-wx2-${loc.lat.toFixed(3)},${loc.lon.toFixed(3)}`;
     let c = null;
     try { c = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
     if (c && Date.now() - c.at < 15 * 60 * 1000) return c.data;
@@ -412,15 +456,15 @@ const Weather = {
       d.current = { temperature_2m: d.hourly.temperature_2m[k], weather_code: d.hourly.weather_code[k], is_day: d.hourly.is_day[k] };
       const today = new Date().toISOString().slice(0, 10);
       const di = Math.max(0, d.daily.time.indexOf(today));
-      for (const f of ['time', 'weather_code', 'temperature_2m_max', 'temperature_2m_min']) d.daily[f] = d.daily[f].slice(di);
+      for (const f in d.daily) d.daily[f] = d.daily[f].slice(di);
       d.offline = c.at;
       return d;
     }
   },
   async fetch(loc, key) {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
-      `&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day` +
-      `&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=10`;
+      `&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day,precipitation_probability` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset&wind_speed_unit=ms&timezone=auto&forecast_days=10`;
     const r = await fetch(url);
     if (!r.ok) throw new Error('weather');
     const data = await r.json();
@@ -430,6 +474,44 @@ const Weather = {
 };
 const pin = `<svg viewBox="0 0 12 12"><path d="M1 5.5 11 1 6.5 11 5.6 6.4z" fill="currentColor"/></svg>`;
 const deg = (v) => `${Math.round(v)}°`.replace('-', '−');
+
+/* Окно погоды: сейчас, весь день по часам и неделя. Нажми на день — часы покажут его */
+function weatherPanel() {
+  GD.panel(async (root, ctl) => {
+    const loc = GD.cfg.weather || {};
+    root.innerHTML = '<div class="wp"><div class="wx-err">Смотрю погоду…</div></div>';
+    const box = root.querySelector('.wp');
+    if (loc.lat == null) { box.innerHTML = '<div class="wx-err">Укажи город: Настройки → Виджеты → «Город для погоды»</div>'; return; }
+    let d; try { d = await Weather.get(loc); } catch (e) { box.innerHTML = '<div class="wx-err">Погода появится, когда будет интернет</div>'; return; }
+    if (!box.isConnected) return;
+    const c = d.current, D = d.daily, H = d.hourly, hm = (t) => (t || '').slice(11, 16), n = Math.min(7, D.time.length);
+    const [kind, text] = Icons.wmo(c.weather_code), now = new Date();
+    const mins = D.temperature_2m_min.slice(0, n), maxs = D.temperature_2m_max.slice(0, n), lo = Math.min(...mins), span = Math.max(1, Math.max(...maxs) - lo);
+    const dayName = (i) => i === 0 ? 'Сегодня' : i === 1 ? 'Завтра' : GD.cap(new Date(D.time[i] + 'T12:00').toLocaleDateString(RU, { weekday: 'long' }));
+    const st = (k, v) => v ? `<div><small>${k}</small><b>${v}</b></div>` : '';
+    let sel = 0;
+    box.innerHTML = `<div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('weather', 19)}</span>${GD.esc(loc.name || loc.city)}${d.offline ? '<small>нет интернета, прогноз сохранённый</small>' : ''}</div></div>
+      <div class="wp-now"><span class="wp-ic">${Icons.weather(kind, c.is_day === 1)}</span><span class="wp-t">${deg(c.temperature_2m)}</span><div class="wp-c"><b>${text}</b><small>Днём до ${deg(maxs[0])}, ночью ${deg(mins[0])}</small></div>
+        <div class="wp-st">${st('Ощущается', c.apparent_temperature != null && deg(c.apparent_temperature))}${st('Ветер', c.wind_speed_10m != null && Math.round(c.wind_speed_10m) + ' м/с')}${st('Влажность', c.relative_humidity_2m != null && c.relative_humidity_2m + '%')}${st('Рассвет', D.sunrise && hm(D.sunrise[0]))}${st('Закат', D.sunset && hm(D.sunset[0]))}</div></div>
+      <h4 class="wp-h"></h4><div class="wp-hours"></div>
+      <div class="wp-week">${D.time.slice(0, n).map((t, i) => { const [k, tx] = Icons.wmo(D.weather_code[i]), pr = D.precipitation_probability_max && D.precipitation_probability_max[i]; return `<button class="wp-d" data-i="${i}"><b>${dayName(i)}</b><small>${new Date(t + 'T12:00').toLocaleDateString(RU, { day: 'numeric', month: 'short' }).replace('.', '')}</small><span class="ic">${Icons.weather(k, true)}</span><span class="ds">${tx}</span><span class="pr">${pr >= 10 ? pr + '%' : ''}</span><span class="mn">${deg(mins[i])}</span><span class="wx-bar"><i style="left:${(mins[i] - lo) / span * 100}%;right:${100 - (maxs[i] - lo) / span * 100}%"></i></span><span>${deg(maxs[i])}</span></button>`; }).join('')}</div>`;
+    const draw = () => {
+      box.querySelectorAll('.wp-d').forEach((b) => b.classList.toggle('on', +b.dataset.i === sel));
+      box.querySelector('.wp-h').textContent = (sel === 0 ? 'Сегодня по часам' : dayName(sel) + ' по часам');
+      const ks = H.time.map((t, k) => [t, k]).filter(([t]) => t.startsWith(D.time[sel])).map(([, k]) => k);
+      const T = ks.map((k) => H.temperature_2m[k]), a = Math.min(...T), sp = Math.max(4, Math.max(...T) - a), W = 100 / ks.length;
+      const y = (v) => 44 - (v - a) / sp * 24, X = (i) => (i + 0.5) * W, cur = sel === 0 ? now.getHours() : -1;
+      // плавная линия температуры через все часы
+      const path = T.map((v, i) => i ? `C${X(i - 0.5)} ${y(T[i - 1])} ${X(i - 0.5)} ${y(v)} ${X(i)} ${y(v)}` : `M${X(0)} ${y(v)}`).join('');
+      box.querySelector('.wp-hours').innerHTML = `<svg viewBox="0 0 100 50" preserveAspectRatio="none"><path d="${path}"/></svg>` + ks.map((k, i) => {
+        const h = +H.time[k].slice(11, 13), pr = H.precipitation_probability && H.precipitation_probability[k];
+        return `<div class="${h === cur ? 'now' : h < cur ? 'past' : ''}"><span class="v" style="top:${y(T[i]) - 21}px">${deg(T[i])}</span><i style="top:${y(T[i]) - 2.5}px"></i><span class="ic">${Icons.weather(Icons.wmo(H.weather_code[k])[0], H.is_day[k] === 1)}</span><span class="pr">${pr >= 10 ? pr + '%' : ''}</span><span class="t">${h}</span></div>`;
+      }).join('');
+    };
+    box.querySelectorAll('.wp-d').forEach((b) => b.onclick = () => { sel = +b.dataset.i; draw(); });
+    draw();
+  }, { w: 880, h: 650 });
+}
 
 Widgets.weather = {
   mount(el, w, ctx) {
@@ -478,7 +560,7 @@ Widgets.weather = {
     const onOnline = () => { if (el.isConnected) draw(); else window.removeEventListener('online', onOnline); };
     window.addEventListener('online', onOnline);
     let lastLoc = JSON.stringify(GD.cfg.weather);
-    return { update() { const l = JSON.stringify(GD.cfg.weather); if (l !== lastLoc) { lastLoc = l; draw(); } } };
+    return { update() { const l = JSON.stringify(GD.cfg.weather); if (l !== lastLoc) { lastLoc = l; draw(); } }, open() { weatherPanel(); } };
   },
 };
 
@@ -659,8 +741,73 @@ const SIZE_IC = {
   large: '<svg viewBox="0 0 40 24"><rect x="9" y="1" width="22" height="22" rx="4"/></svg>',
   xl: '<svg viewBox="0 0 40 24"><rect x="1" y="3" width="38" height="18" rx="4"/></svg>',
 };
+/* Обрезка: сам файл не трогаем, запоминаем, какая часть видна — середину (x, y от 0 до 1) и приближение z.
+   Поэтому её можно поправить в любой момент, и она подходит под любой размер виджета. */
+const imgSize = {};
+const sizeOf = (f) => imgSize[f] || (imgSize[f] = new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth || 1, i.naturalHeight || 1]); i.onerror = () => ok(null); i.src = f; }));
+// где лежит картинка в рамке bw×bh: [ширина, высота, слева, сверху]; края рамки всегда закрыты фотографией
+function cropBox([iw, ih], c, bw, bh) {
+  const s = Math.max(bw / iw, bh / ih) * Math.max(1, c.z || 1), w = iw * s, h = ih * s;
+  return [w, h, Math.min(0, Math.max(bw - w, bw / 2 - c.x * w)), Math.min(0, Math.max(bh - h, bh / 2 - c.y * h))];
+}
+async function applyCrop(n, f, c) {
+  n._f = f;
+  if (!c) { n.style.backgroundSize = n.style.backgroundPosition = ''; return; }
+  const d = await sizeOf(f); if (!d || n._f !== f) return;
+  const bw = n.clientWidth, bh = n.clientHeight; if (!bw || !bh) return;
+  const [w, h, x, y] = cropBox(d, c, bw, bh);
+  n.style.backgroundSize = `${w}px ${h}px`; n.style.backgroundPosition = `${x}px ${y}px`;
+}
+/* Окно обрезки: list — фото по очереди, after — что открыть потом */
+function cropPanel(wid, list, after) {
+  let k = 0;
+  GD.panel((root, ctl) => {
+    const card = document.querySelector(`.card[data-id="${wid}"]`), W = 632, H = 344;
+    const asp = card ? card.offsetWidth / card.offsetHeight : 1, fw = Math.round(Math.min(W - 60, (H - 40) * asp)), fh = Math.round(fw / asp);
+    root.innerHTML = `<div class="cr-w"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('crop', 19)}</span>Обрезать фото<small></small></div></div>
+      <div class="cr-st"><div class="cr-im"></div><div class="cr-fr" style="width:${fw}px;height:${fh}px"></div></div>
+      <div class="pp-row"><span class="pp-l">Приближение</span><input class="cr-z" type="range" min="1" max="4" step="0.01" aria-label="Приближение"><span class="grow"></span><button class="sbtn cr-0">Сбросить</button><button class="sbtn blue cr-ok"></button></div></div>`;
+    const st = root.querySelector('.cr-st'), im = root.querySelector('.cr-im'), z = root.querySelector('.cr-z'), ok = root.querySelector('.cr-ok');
+    let c = { x: 0.5, y: 0.5, z: 1 }, d = null;
+    const draw = () => {
+      if (!d) return;
+      const [w, h, x, y] = cropBox(d, c, fw, fh);
+      c.x = (fw / 2 - x) / w; c.y = (fh / 2 - y) / h; // упёрлись в край — дальше не едет
+      im.style.width = w + 'px'; im.style.height = h + 'px';
+      im.style.transform = `translate(${(st.clientWidth - fw) / 2 + x}px, ${(st.clientHeight - fh) / 2 + y}px)`;
+      z.value = c.z; z.style.setProperty('--v', (c.z - 1) / 3 * 100 + '%');
+    };
+    const load = async () => {
+      const f = list[k], w = (GD.cfg.widgets || []).find((x) => x.id === wid) || {}, old = ((w.opts || {}).crops || {})[f];
+      root.querySelector('small').textContent = list.length > 1 ? `${k + 1} из ${list.length}` : '';
+      ok.textContent = k < list.length - 1 ? 'Дальше' : 'Готово';
+      c = { x: 0.5, y: 0.5, z: 1, ...old }; im.style.backgroundImage = `url("${f.replace(/"/g, '%22')}")`;
+      d = await sizeOf(f); draw();
+    };
+    // приближаем туда, где мышка (или к середине рамки)
+    const zoom = (nz, px = fw / 2, py = fh / 2) => { if (!d) return; nz = Math.max(1, Math.min(4, nz)); const [w, h, x, y] = cropBox(d, c, fw, fh), r = nz / c.z, nx = px - (px - x) * r, ny = py - (py - y) * r; c.z = nz; c.x = (fw / 2 - nx) / (w * r); c.y = (fh / 2 - ny) / (h * r); draw(); };
+    st.onpointerdown = (e) => {
+      if (!d || e.button) return; e.preventDefault(); st.setPointerCapture(e.pointerId); st.classList.add('drag');
+      let lx = e.clientX, ly = e.clientY;
+      st.onpointermove = (m) => { const [w, h] = cropBox(d, c, fw, fh); c.x -= (m.clientX - lx) / w; c.y -= (m.clientY - ly) / h; lx = m.clientX; ly = m.clientY; draw(); };
+      st.onpointerup = st.onpointercancel = () => { st.onpointermove = st.onpointerup = st.onpointercancel = null; st.classList.remove('drag'); };
+    };
+    st.addEventListener('wheel', (e) => { e.preventDefault(); const r = root.querySelector('.cr-fr').getBoundingClientRect(); zoom(c.z * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    z.oninput = () => zoom(+z.value);
+    root.querySelector('.cr-0').onclick = () => { c = { x: 0.5, y: 0.5, z: 1 }; draw(); };
+    ok.onclick = () => {
+      const r = (v) => Math.round(v * 1e4) / 1e4;
+      api.updateWidget(wid, { opts: { crops: { [list[k]]: { x: r(c.x), y: r(c.y), z: r(c.z) } } } });
+      if (++k < list.length) return load();
+      if (after) after(); else ctl.close();
+    };
+    load();
+  }, { w: 680, h: 500 });
+}
+let photoOpen = null;
 function photoPanel(wid) {
   GD.panel((root, ctl) => {
+    photoOpen = wid;
     const getW = () => (GD.cfg.widgets || []).find((x) => x.id === wid) || { opts: {} };
     root.innerHTML = `<div class="pp-w"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('photo', 19)}</span>Фото</div></div>
       <div class="pp-row"><span class="pp-l">Размер</span><div class="pp-sizes"></div></div>
@@ -669,11 +816,13 @@ function photoPanel(wid) {
     const draw = () => {
       const w = getW(), o = w.opts || {}, files = (o.files && o.files.length) ? o.files : (o.file ? [o.file] : []);
       root.querySelector('.pp-sizes').innerHTML = ['small', 'medium', 'large', 'xl'].map((s) => `<button data-s="${s}" class="${w.size === s ? 'on' : ''}">${SIZE_IC[s]}<span>${SIZE_NAMES[s]}</span></button>`).join('');
-      root.querySelector('.pp-grid').innerHTML = files.map((f, i) => `<div class="pp-t" style="background-image:url(&quot;${GD.esc(f)}&quot;)"><button data-rm="${i}" title="Убрать">×</button></div>`).join('') +
+      root.querySelector('.pp-grid').innerHTML = files.map((f, i) => `<div class="pp-t" style="background-image:url(&quot;${GD.esc(f)}&quot;)"><button data-cr="${i}" title="Обрезать">${Icons.line('crop', 14)}</button><button data-rm="${i}" title="Убрать">×</button></div>`).join('') +
         `<button class="pp-add"><b>＋</b><span>Добавить фото</span></button>`;
       root.querySelector('.pp-int').innerHTML = [5, 8, 15, 30, 60].map((v) => `<button data-i="${v}" class="${(o.interval || 8) === v ? 'on' : ''}">${v < 60 ? v + ' с' : '1 мин'}</button>`).join('');
       root.querySelectorAll('[data-s]').forEach((b) => b.onclick = () => { api.updateWidget(wid, { size: b.dataset.s }); setTimeout(draw, 200); });
       root.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { const t = b.closest('.pp-t'); t.classList.add('a-out'); setTimeout(() => { const nf = files.filter((_, k) => k !== +b.dataset.rm); api.updateWidget(wid, { opts: { files: nf, file: null } }); setTimeout(draw, 200); }, 220); });
+      root.querySelectorAll('[data-cr]').forEach((b) => b.onclick = () => cropPanel(wid, [files[+b.dataset.cr]], () => photoPanel(wid)));
+      root.querySelectorAll('.pp-t').forEach((n, i) => applyCrop(n, files[i], (o.crops || {})[files[i]]));
       root.querySelector('.pp-add').onclick = () => api.pickPhoto(wid);
       root.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { api.updateWidget(wid, { opts: { interval: +b.dataset.i } }); setTimeout(draw, 200); });
       root.querySelector('.pp-clear').style.display = files.length ? '' : 'none';
@@ -689,26 +838,28 @@ function photoPanel(wid) {
       if (paths.length) api.addPhotos(wid, paths);
     });
     const re = () => root.isConnected && draw();
-    GD.on('config', re); ctl.onClose = () => GD.off('config', re);
+    GD.on('config', re); ctl.onClose = () => { GD.off('config', re); photoOpen = null; };
     draw();
   }, { w: 720, h: 540 });
 }
 
 Widgets.photo = {
   mount(el, w, ctx) {
-    let files = [], idx = 0, front = 0, timer;
+    let files = [], crops = {}, idx = 0, front = 0, timer;
     el.innerHTML = `<div class="ph-wrap"><div class="ph-l"></div><div class="ph-l"></div></div>
       <div class="ph-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg><b>Добавь свои фото</b><span>${w.size === 'small' ? '' : 'перетащи сюда или '}двойной клик — настройки</span><button class="btn-pill">Выбрать фото</button></div>
-      <div class="ph-ctl"><button data-a="prev">‹</button><span class="ph-dots"></span><button data-a="next">›</button><button data-a="add" title="Добавить фото">＋</button></div>`;
+      <div class="ph-ctl"><button data-a="prev">‹</button><span class="ph-dots"></span><button data-a="next">›</button><button data-a="crop" title="Обрезать">${Icons.line('crop', 15)}</button><button data-a="add" title="Добавить фото">＋</button></div>`;
     el.querySelector('.ph-empty button').onclick = (e) => { e.stopPropagation(); api.pickPhoto(w.id); };
-    el.querySelectorAll('.ph-ctl button').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const a = b.dataset.a; if (a === 'add') api.pickPhoto(w.id); else go(a === 'next' ? 1 : -1); });
+    el.querySelectorAll('.ph-ctl button').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const a = b.dataset.a; if (a === 'add') api.pickPhoto(w.id); else if (a === 'crop') cropPanel(w.id, [files[idx]]); else go(a === 'next' ? 1 : -1); });
     const layers = () => el.querySelectorAll('.ph-l');
     const show = (i, instant) => {
       if (!files.length) return;
       idx = (i + files.length) % files.length;
       const L = layers(), next = 1 - front;
       L[next].style.backgroundImage = `url("${files[idx].replace(/"/g, '%22')}")`;
-      L[next].classList.remove('kb'); void L[next].offsetWidth; L[next].classList.add('kb');
+      const c = crops[files[idx]];
+      applyCrop(L[next], files[idx], c);
+      L[next].classList.remove('kb'); void L[next].offsetWidth; if (!c) L[next].classList.add('kb'); // обрезанное фото стоит ровно, как его поставили
       L[next].classList.add('on'); L[front].classList.remove('on');
       if (instant) L[front].style.backgroundImage = '';
       front = next;
@@ -718,13 +869,15 @@ Widgets.photo = {
     const restart = () => { clearInterval(timer); if (files.length > 1) timer = setInterval(() => { if (!el.isConnected) return clearInterval(timer); show(idx + 1); }, ((w.opts && w.opts.interval) || 8) * 1000); };
     const load = (ww) => {
       const o = ww.opts || {};
-      files = (o.files && o.files.length) ? o.files : (o.file ? [o.file] : []);
+      files = (o.files && o.files.length) ? o.files : (o.file ? [o.file] : []); crops = o.crops || {};
       el.classList.toggle('ph-has', files.length > 0);
       el.classList.toggle('ph-multi', files.length > 1);
       if (files.length) show(Math.min(idx, files.length - 1), true);
       restart();
     };
     load(w);
+    // виджет поменял размер — кадр пересчитывается
+    new ResizeObserver(() => { const L = layers()[front]; if (L && files[idx]) applyCrop(L, files[idx], crops[files[idx]]); }).observe(el);
     el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('ph-drop'); });
     el.addEventListener('dragleave', () => el.classList.remove('ph-drop'));
     el.addEventListener('drop', (e) => {
@@ -734,7 +887,13 @@ Widgets.photo = {
     });
     let sig = JSON.stringify(w.opts || {});
     return {
-      update(nw) { const s = JSON.stringify(nw.opts || {}); if (s !== sig) { sig = s; w = nw; load(nw); } },
+      update(nw) {
+        const s = JSON.stringify(nw.opts || {}); if (s === sig) return;
+        const was = files, now = (nw.opts && nw.opts.files) || [], add = now.filter((f) => !was.includes(f));
+        sig = s; w = nw; if (add.length) idx = now.indexOf(add[0]); load(nw);
+        // только что добавили фото — сразу предлагаем выбрать, что будет видно
+        if (add.length && add.length <= 10 && !GD.editMode) { const back = photoOpen === w.id; cropPanel(w.id, add, back ? () => photoPanel(w.id) : null); }
+      },
       open() { photoPanel(w.id); },
     };
   },
@@ -930,20 +1089,23 @@ Widgets.music = {
     /* Полоски эквалайзера: плавно, в ритм звука (уровни приходят из Windows ~30 раз в секунду) */
     const bars = [...el.querySelectorAll('.eq i')];
     const lv = bars.map(() => 0.12);
-    let raf = 0, t0 = performance.now();
+    const sm = bars.map(() => 0.12);
+    let raf = 0, t0 = performance.now(), prev = t0;
     const frame = () => {
       raf = 0;
       if (!el.isConnected) return;
       const now = performance.now();
+      const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
       const A = GD.lastAudio && now - GD.lastAudio.at < 700 ? GD.lastAudio.b : null;
       let still = true;
       bars.forEach((b, k) => {
         let tgt;
         if (!playing()) tgt = 0.12;
-        else if (A) tgt = 0.12 + 0.88 * (A[k] || 0);
+        else if (A) tgt = 0.14 + 0.78 * ((A[k] || 0) * 0.7 + ((A[k - 1] ?? A[k]) + (A[k + 1] ?? A[k])) * 0.15);
         else { const t = (now - t0) / 1000; tgt = 0.3 + 0.32 * (0.5 + 0.5 * Math.sin(t * (2.1 + k * 0.7) + k * 1.7)) * (0.6 + 0.4 * Math.sin(t * 0.9 + k)) + 0.1 * Math.sin(t * 5.3 + k * 2.3); }
-        // быстрый подъём, мягкое опускание — без дёрганья
-        lv[k] += (tgt - lv[k]) * (tgt > lv[k] ? 0.42 : 0.14);
+        // сглаживаем два раза и по времени, а не по кадрам: на экране 144 Гц движение такое же мягкое, как на 60
+        sm[k] += (tgt - sm[k]) * (1 - Math.exp(-dt / (tgt > sm[k] ? 0.09 : 0.26)));
+        lv[k] += (sm[k] - lv[k]) * (1 - Math.exp(-dt / 0.085));
         if (Math.abs(tgt - lv[k]) > 0.004) still = false;
         b.style.transform = `scaleY(${Math.max(0.1, Math.min(1, lv[k])).toFixed(3)})`;
       });
@@ -995,6 +1157,11 @@ function normTimers(o) {
   let t = (o && o.timers && o.timers.length) ? o.timers.map((x) => ({ ...x })) : [{ id: 't1', name: 'Таймер 1', min: (o && o.focus) || 25 }, { id: 't2', name: 'Таймер 2', min: (o && o.brk) || 5 }];
   return t.slice(0, 5);
 }
+const tmSec = (x) => Math.max(1, (x.min || 0) * 60 + (x.sec || 0)); // сколько всего секунд
+const tmShort = (x) => (x.sec ? `${x.min || 0}:${pad2(x.sec)}` : x.min);
+const tmLabel = (x) => [x.min ? minLabel(x.min) : '', x.sec ? `${x.sec} с` : ''].filter(Boolean).join(' ');
+// поля «минуты» и «секунды»: 90 секунд сами станут 1 минутой 30
+const readTime = (mi, se) => { const n = (x, m) => Math.max(0, Math.min(m, Math.floor(+x.value || 0))), t = Math.min(36000, n(mi, 600) * 60 + n(se, 3599)); return t ? { min: Math.floor(t / 60), sec: t % 60 } : null; };
 const minLabel = (min) => (min >= 60 && min % 60 === 0 ? `${min / 60} ч` : min >= 60 ? `${Math.floor(min / 60)} ч ${min % 60} мин` : `${min} мин`);
 function timersPanel(wid, onRun) {
   GD.panel((root, ctl) => {
@@ -1005,28 +1172,30 @@ function timersPanel(wid, onRun) {
     root.innerHTML = `<div class="tmp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('pomodoro', 19)}</span>Таймеры</div></div>
       <p class="cs-hint">На виджете — два последних таймера. Здесь хранятся 5 последних: можно переименовать, поменять время или запустить любой.</p>
       <div class="tmp-list"></div>
-      <div class="pop-add tmp-add"><input type="text" class="ptext" placeholder="Название (Уроки, Стирка…)" maxlength="30"><input type="number" class="pmin" min="1" max="600" value="10"><span class="tmp-u">мин</span><button class="padd">＋</button></div></div>`;
+      <div class="pop-add tmp-add"><input type="text" class="ptext" placeholder="Название (Уроки, Стирка…)" maxlength="30"><input type="number" class="pmin" min="0" max="600" value="10" aria-label="Минуты"><span class="tmp-u">мин</span><input type="number" class="pmin psec" min="0" max="59" value="0" aria-label="Секунды"><span class="tmp-u">с</span><button class="padd">＋</button></div></div>`;
     const draw = () => GD.flip(root.querySelector('.tmp-list'), render);
     const render = () => {
-      root.querySelector('.tmp-list').innerHTML = timers.map((x, i) => `<div class="tmp-i" data-id="${x.id}"><span class="tmp-n">${i + 1}</span><input class="tn" value="${GD.esc(x.name)}" maxlength="30" spellcheck="false"><input class="tm" type="number" min="1" max="600" value="${x.min}"><span class="tmp-u">мин</span><button class="sbtn blue" data-run>▶ Запустить</button><button class="sbtn red" data-rm title="Удалить">×</button></div>`).join('') || '<div class="cp-empty">Таймеров нет</div>';
+      root.querySelector('.tmp-list').innerHTML = timers.map((x, i) => `<div class="tmp-i" data-id="${x.id}"><span class="tmp-n">${i + 1}</span><input class="tn" value="${GD.esc(x.name)}" maxlength="30" spellcheck="false"><input class="tm" type="number" min="0" max="600" value="${x.min || 0}" aria-label="Минуты"><span class="tmp-u">мин</span><input class="tm ts" type="number" min="0" max="59" value="${x.sec || 0}" aria-label="Секунды"><span class="tmp-u">с</span><button class="sbtn blue" data-run>▶ Запустить</button><button class="sbtn red" data-rm title="Удалить">×</button></div>`).join('') || '<div class="cp-empty">Таймеров нет</div>';
       root.querySelectorAll('.tmp-i').forEach((n) => {
         const x = timers.find((y) => y.id === n.dataset.id);
         n.querySelector('.tn').oninput = (e) => { x.name = e.target.value || 'Таймер'; save(); };
-        n.querySelector('.tm').oninput = (e) => { x.min = Math.max(1, Math.min(600, +e.target.value || 1)); save(); };
+        const mi = n.querySelector('.tm'), se = n.querySelector('.ts');
+        mi.oninput = se.oninput = () => { const v = readTime(mi, se); if (v) { Object.assign(x, v); save(); } };
+        mi.onchange = se.onchange = () => { mi.value = x.min || 0; se.value = x.sec || 0; };
         n.querySelector('[data-run]').onclick = () => { timers = [x, ...timers.filter((y) => y !== x)]; api.updateWidget(wid, { opts: { timers } }); onRun && onRun(x.id); ctl.close(); };
         n.querySelector('[data-rm]').onclick = () => { if (timers.length <= 1) return; GD.leave(n, () => { timers = timers.filter((y) => y !== x); save(); draw(); }); };
       });
     };
-    const nm = root.querySelector('.ptext'), mn = root.querySelector('.pmin');
+    const nm = root.querySelector('.ptext'), mn = root.querySelector('.pmin'), sc = root.querySelector('.psec');
     const add = () => {
-      const min = Math.max(1, Math.min(600, +mn.value || 10));
-      timers = [{ id: nid('t'), name: nm.value.trim() || `Таймер ${min} мин`, min }, ...timers].slice(0, 5);
+      const v = readTime(mn, sc); if (!v) { mn.focus(); return; }
+      timers = [{ id: nid('t'), name: nm.value.trim() || `Таймер ${tmLabel(v)}`, ...v }, ...timers].slice(0, 5);
       nm.value = ''; save(); draw();
     };
     root.querySelector('.padd').onclick = add;
-    nm.onkeydown = mn.onkeydown = (e) => { if (e.key === 'Enter') add(); };
+    nm.onkeydown = mn.onkeydown = sc.onkeydown = (e) => { if (e.key === 'Enter') add(); };
     draw();
-  }, { w: 600, h: 500 });
+  }, { w: 660, h: 500 });
 }
 
 Widgets.pomodoro = {
@@ -1034,7 +1203,7 @@ Widgets.pomodoro = {
     const key = 'gd-tm-' + w.id;
     let timers = normTimers(w.opts);
     let s = lsGet(key, null);
-    if (!s || !timers.find((x) => x.id === s.tid)) s = { tid: timers[0].id, left: timers[0].min * 60, end: 0, run: false };
+    if (!s || !timers.find((x) => x.id === s.tid)) s = { tid: timers[0].id, left: tmSec(timers[0]), end: 0, run: false };
     const save = () => lsSet(key, s);
     const cur = () => timers.find((x) => x.id === s.tid) || timers[0];
     const R = 52, C = 2 * Math.PI * R;
@@ -1043,12 +1212,12 @@ Widgets.pomodoro = {
       <div class="po-ring"><svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="${R}"/><circle class="fg" cx="60" cy="60" r="${R}" stroke-dasharray="${C}"/></svg><div class="po-time">25:00</div></div>
       <div class="po-btns"><button class="go">Старт</button><button class="rs">Сброс</button></div></div>`;
     const q = (x) => el.querySelector(x);
-    const total = () => cur().min * 60;
+    const total = () => tmSec(cur());
     const remaining = () => (s.run ? Math.max(0, Math.round((s.end - Date.now()) / 1000)) : s.left);
     const tabs = () => {
       const two = timers.slice(0, 2);
       if (!two.find((x) => x.id === s.tid)) two[1] = cur();
-      q('.po-tabs').innerHTML = two.filter(Boolean).map((x) => `<span data-id="${x.id}" title="${GD.esc(x.name)} · ${minLabel(x.min)}"><b>${GD.esc(/^Таймер \d$/.test(x.name) ? '№' + x.name.slice(-1) : x.name)}</b> ${x.min}</span>`).join('');
+      q('.po-tabs').innerHTML = two.filter(Boolean).map((x) => `<span data-id="${x.id}" title="${GD.esc(x.name)} · ${tmLabel(x)}"><b>${GD.esc(/^Таймер \d$/.test(x.name) ? '№' + x.name.slice(-1) : x.name)}</b> ${tmShort(x)}</span>`).join('');
       el.querySelectorAll('.po-tabs span').forEach((x) => x.onclick = (e) => { e.stopPropagation(); select(x.dataset.id); });
     };
     const select = (id, start) => {
@@ -1060,8 +1229,8 @@ Widgets.pomodoro = {
     const draw = () => {
       let r = remaining();
       if (s.run && r <= 0) {
-        s.run = false; s.left = total(); save(); beep(); GD.anim(el.closest('.card'), 'a-ring', 1800);
-        api.notify && api.notify(`${cur().name} — время вышло ⏰`, `Прошло ${minLabel(cur().min)}.`);
+        s.run = false; s.left = total(); save();
+        timeUp(el, cur().name, `Прошло ${tmLabel(cur())}.`, (Date.now() - s.end) / 1000);
         r = s.left;
       }
       q('.po-time').textContent = fmtClock(r);
@@ -1082,7 +1251,7 @@ Widgets.pomodoro = {
     };
     q('.rs').onclick = (e) => { e.stopPropagation(); s.run = false; s.left = total(); save(); draw(); GD.anim(q('.po-time'), 'a-tick', 400); };
     tabs(); draw();
-    ctx.every(draw, 1000);
+    ctx.every(draw, 1000); ctx.on('pulse', draw);
     return {
       update(nw) {
         const nt = normTimers(nw.opts);
@@ -1090,7 +1259,7 @@ Widgets.pomodoro = {
         const old = cur(); timers = nt;
         const c = timers.find((x) => x.id === s.tid);
         if (!c) { s.tid = timers[0].id; s.run = false; s.left = total(); }
-        else if (!s.run && c.min !== old.min) s.left = total();
+        else if (!s.run && tmSec(c) !== tmSec(old)) s.left = total();
         save(); tabs(); draw();
       },
       open() { timersPanel(w.id, (id) => select(id, true)); },
@@ -1104,17 +1273,18 @@ function rcPanel(wid, st, apply) {
     root.innerHTML = `<div class="rcp"><div class="pnl-head"><div class="pnl-title"><span class="pnl-ic">${Icons.line('ringclock', 19)}</span>Таймер и секундомер</div></div>
       <div class="seg2 rcp-mode"><button data-m="sw">Секундомер</button><button data-m="tm">Таймер</button></div>
       <div class="rcp-tm"><div class="pp-l">Сколько минут</div><div class="rcp-chips">${[1, 3, 5, 10, 15, 20, 30, 45, 60].map((v) => `<button data-v="${v}">${v < 60 ? v : '1 ч'}</button>`).join('')}</div>
-        <div class="pop-add"><input type="number" class="pmin" min="1" max="600" placeholder="Своё"><span class="tmp-u">мин</span></div></div>
+        <div class="pop-add"><span class="tmp-u">Своё время</span><input type="number" class="pmin" min="0" max="600" aria-label="Минуты"><span class="tmp-u">мин</span><input type="number" class="pmin psec" min="0" max="59" aria-label="Секунды"><span class="tmp-u">с</span></div></div>
       <p class="cs-hint">На виджете: нажми в середину — старт и пауза, ↺ — сбросить, значок слева — переключить режим.</p></div>`;
+    const mi = root.querySelector('.pmin'), se = root.querySelector('.psec');
     const draw = () => {
       root.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === st.mode));
-      root.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', +b.dataset.v === st.min));
+      root.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', +b.dataset.v === st.min && !st.sec));
+      if (!root.contains(document.activeElement) || !document.activeElement.matches('.pmin')) { mi.value = st.min || 0; se.value = st.sec || 0; }
       root.querySelector('.rcp-tm').style.display = st.mode === 'tm' ? '' : 'none';
     };
     root.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => { apply({ mode: b.dataset.m }); draw(); });
-    root.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { apply({ mode: 'tm', min: +b.dataset.v }); draw(); });
-    const mi = root.querySelector('.pmin');
-    mi.onchange = () => { const v = Math.max(1, Math.min(600, +mi.value || 0)); if (v) { apply({ mode: 'tm', min: v }); draw(); } };
+    root.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { apply({ mode: 'tm', min: +b.dataset.v, sec: 0 }); draw(); });
+    mi.onchange = se.onchange = () => { const v = readTime(mi, se); if (v) { apply({ mode: 'tm', ...v }); draw(); } };
     draw();
   }, { w: 480, h: 330 });
 }
@@ -1145,11 +1315,11 @@ Widgets.ringclock = {
         sp.textContent = st.run ? 'Секундомер' : hasTime ? 'Пауза' : 'Секундомер';
       } else {
         let left = tmLeft();
-        if (st.run && left <= 0) { st.run = false; st.left = st.min * 60; save(); beep(); GD.anim(el.closest('.card'), 'a-ring', 1800); api.notify && api.notify('Таймер ⏰', `Прошло ${minLabel(st.min)}.`); left = st.left; }
-        const f = left / (st.min * 60);
+        if (st.run && left <= 0) { st.run = false; st.left = tmSec(st); save(); timeUp(el, 'Таймер', `Прошло ${tmLabel(st)}.`, (Date.now() - st.end) / 1000); left = st.left; }
+        const f = left / tmSec(st);
         cs.forEach((c, i) => c.classList.toggle('on', i < Math.ceil(f * 60)));
         b.textContent = fmtClock(Math.ceil(left));
-        sp.textContent = st.run ? 'Таймер' : left < st.min * 60 ? 'Пауза' : `Таймер · ${minLabel(st.min)}`;
+        sp.textContent = st.run ? 'Таймер' : left < tmSec(st) ? 'Пауза' : `Таймер · ${tmLabel(st)}`;
       }
       rc.classList.toggle('run', st.run);
       rc.classList.toggle('tm', st.mode === 'tm');
@@ -1162,19 +1332,19 @@ Widgets.ringclock = {
       else { if (st.run) { st.left = tmLeft(); st.run = false; } else { st.end = Date.now() + tmLeft() * 1000; st.run = true; } }
       save(); loop(); GD.anim(b, 'a-pop', 400);
     };
-    const reset = () => { st.run = false; st.acc = 0; st.left = st.min * 60; save(); loop(); GD.anim(rc, 'a-spin', 600); };
+    const reset = () => { st.run = false; st.acc = 0; st.left = tmSec(st); save(); loop(); GD.anim(rc, 'a-spin', 600); };
     GD.tap(el.querySelector('.rc-t'), toggle, 200);
     GD.tap(el.querySelector('svg'), toggle, 200);
     el.querySelector('.rc-rs').onclick = (e) => { e.stopPropagation(); reset(); };
     el.querySelector('.rc-mode').onclick = (e) => { e.stopPropagation(); st.mode = st.mode === 'sw' ? 'tm' : 'sw'; st.run = false; save(); loop(); GD.anim(el.querySelector('.rc-t'), 'a-tick', 400); };
     loop();
-    ctx.every(() => { if (!(st.run && st.mode === 'sw')) tick(); }, 1000);
+    ctx.every(() => { if (!(st.run && st.mode === 'sw')) tick(); }, 1000); ctx.on('pulse', () => { if (st.run && st.mode === 'tm') tick(); });
     return {
       open() {
         rcPanel(w.id, st, (patch) => {
           if (patch.mode && patch.mode !== st.mode) { st.run = false; }
           Object.assign(st, patch);
-          if (patch.min) { st.run = false; st.left = st.min * 60; }
+          if (patch.min != null) { st.run = false; st.left = tmSec(st); }
           save(); loop();
         });
       },

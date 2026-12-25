@@ -29,7 +29,7 @@
   .sep { position: absolute; left: 0; bottom: 24px; width: 1px; height: calc(var(--s) - 8px); background: rgba(255, 255, 255, .28); }
   .st-light .sep { background: rgba(0, 0, 0, .2); }
   #tip { position: absolute; left: 0; bottom: 0; white-space: nowrap; padding: 6px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(22, 27, 36, .92); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .18), 0 6px 18px rgba(0, 0, 0, .3); opacity: 0; transition: opacity .16s; will-change: transform; }
-  #tip.on { opacity: 1; }
+  #tip.on { opacity: 1; } .pv #tip { opacity: 0; }
   /* живой фон: то, что на самом деле под панелью (окно Chrome, игра, папка), а не обои */
   .live { position: absolute; display: block; opacity: 0; transition: opacity .18s; }
   .is-live .live { opacity: 1; }
@@ -123,7 +123,7 @@
     const glass = GD.glass(dock, { rect: () => ({ left: L.x, top: innerHeight - BOT - dock.offsetHeight }) });
     GD.interactive(dock, { tilt: false });
 
-    let sig = '', hovered = false, hideT = null, showT = null, smart = false, over = false, libOn = false, run = {}, drag = null, opened = [], start = false;
+    let sig = '', hovered = false, hideT = null, showT = null, smart = false, over = false, libOn = false, run = {}, drag = null, opened = [], start = false, hold = false, pvT = 0, pvOn = false;
     const sigOf = (pinned) => { const d = GD.cfg.dock; return JSON.stringify([pinned, d.showTrash, d.size, Math.max(1, d.magnify), opened]); };
 
     const iconHtml = (it) => it.icon ? `<img src="${GD.esc(it.icon)}" draggable="false">` : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
@@ -196,7 +196,13 @@
     const kick = () => { if (!L.raf) { L.last = performance.now(); L.raf = requestAnimationFrame(frame); } };
 
     let tipFor = null;
-    function setTip(o) { if (o !== tipFor) { tipFor = o; if (o) tip.textContent = o.name; tip.classList.toggle('on', !!o); moveTip(); } }
+    // навели на открытую программу — чуть подождём и покажем её окна; если окошко уже открыто, переключаем сразу
+    function peek(o) {
+      clearTimeout(pvT);
+      if (o && run[o.id] && !drag && !libOn && GD.cfg.dockPreview !== false) pvT = setTimeout(() => { if (tipFor !== o || drag || libOn) return; pvOn = true; api.dockPreview(o.id, o.x, innerHeight - BOT * 2 - GD.cfg.dock.size * GD.cfg.dock.magnify - 12); }, hold ? 70 : 380);
+      else if (pvOn) { pvOn = false; api.dockPreview(null, 0, 0); }
+    }
+    function setTip(o) { if (o !== tipFor) { tipFor = o; peek(o); if (o) tip.textContent = o.name; tip.classList.toggle('on', !!o); moveTip(); } }
     function moveTip() { const o = tipFor; if (!o) return; const w = tip.offsetWidth, x = Math.max(6, Math.min(innerWidth - w - 6, o.x - w / 2)); tip.style.transform = `translate3d(${x.toFixed(1)}px,${(-(BOT * 2 + GD.cfg.dock.size * o.s + 12)).toFixed(1)}px,0)`; }
 
     function marks() { for (const o of L.its) { const st = run[o.id]; o.dot.classList.toggle('on', !!st); o.dot.classList.toggle('act', st === 2); } }
@@ -287,7 +293,7 @@
     /* ---------- Умное появление: «всегда», «умно» (уходит, если мешает окну), «прятать» ---------- */
     function wantHidden() {
       const mode = GD.cfg.dock.mode || 'smart';
-      return !hovered && !drag && !libOn && !start && (mode === 'autohide' || (mode === 'smart' && smart));
+      return !hovered && !drag && !libOn && !start && !hold && (mode === 'autohide' || (mode === 'smart' && smart));
     }
     async function updateVis(delay) {
       clearTimeout(hideT);
@@ -356,6 +362,7 @@
     }, { passive: false });
 
     // открыт «Пуск» — панель тоже выезжает
+    api.on('dock:hold', (v) => { hold = v; body.classList.toggle('pv', v); updateVis(v ? 0 : 450); });
     api.on('dock:start', (v) => { start = v; updateVis(v ? 0 : 500); });
     api.on('dock:smart', (v) => { smart = v; updateVis(v ? 260 : 0); });
 

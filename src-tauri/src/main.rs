@@ -6,6 +6,8 @@ mod audio;
 mod sys;
 mod bar;
 mod net;
+mod preview;
+mod tahvel;
 mod defaults;
 mod media;
 mod win;
@@ -62,6 +64,9 @@ struct St {
     peek: Mutex<Option<Instant>>,
     bar_open: AtomicBool,
     bar_seq: Mutex<f64>,
+    alarm: Mutex<Option<String>>,
+    wins: Mutex<HashMap<String, Vec<isize>>>,
+    pv_want: AtomicBool,
     bar_key: AtomicBool,
     bt_scan: AtomicBool,
     bt_ans: Mutex<Option<Sender<bool>>>,
@@ -303,7 +308,7 @@ fn sync_dock(app: &AppHandle) {
 }
 
 /* ---------------- Верхняя полоска ---------------- */
-fn bar_on(s: &St) -> bool { s.cfg.lock().unwrap()["bar"]["enabled"].as_bool().unwrap_or(true) }
+fn bar_on(s: &St) -> bool { s.alarm.lock().unwrap().is_some() || s.cfg.lock().unwrap()["bar"]["enabled"].as_bool().unwrap_or(true) }
 fn sync_bar(app: &AppHandle) {
     let s = st(app);
     let existing = app.get_webview_window("bar");
@@ -404,7 +409,20 @@ async fn bt_pair(app: AppHandle, id: String) -> Value {
 #[tauri::command]
 fn bt_answer(app: AppHandle, v: bool) { if let Some(tx) = st(&app).bt_ans.lock().unwrap().take() { let _ = tx.send(v); } }
 #[tauri::command]
-fn sys_state(app: AppHandle) -> Value { st(&app).last_sys.lock().unwrap().clone() }
+fn sys_state(app: AppHandle) -> Value {
+    let s = st(&app);
+    let mut v = s.last_sys.lock().unwrap().clone();
+    if v.is_object() { v["alarm"] = json!(*s.alarm.lock().unwrap()); }
+    v
+}
+/// Таймер зазвонил (имя) или его выключили (None)
+#[tauri::command]
+async fn alarm_set(app: AppHandle, name: Option<String>) {
+    let changed = { let s = st(&app); let mut a = s.alarm.lock().unwrap(); let c = *a != name; *a = name.clone(); c };
+    if !changed { return; }
+    let _ = app.emit_to("bar", "alarm", name);
+    sync_bar(&app);
+}
 #[tauri::command]
 fn sys_do(app: AppHandle, action: String) {
     let s = st(&app);
@@ -415,6 +433,7 @@ fn sys_do(app: AppHandle, action: String) {
             // чуть ждём: отпущенная кнопка мыши не должна тут же разбудить ноутбук
             std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(900)); if !sys::sleep(h) { win::toast(AUMID, "GlassDesk", "На этом компьютере спящий режим выключен в настройках Windows"); } });
         }
+        "alarm" => { let _ = app.emit_to("desktop", "alarm:stop", ()); }
         "start" => sys::win_key(None),
         "notify" => sys::win_key(Some(0x4E)),
         "lang" => { std::thread::spawn(move || {
@@ -862,11 +881,29 @@ fn set_hit_rects(app: AppHandle, window: WebviewWindow, rects: Vec<Rect>) { st(&
 #[tauri::command]
 async fn dock_launch(app: AppHandle, id: String) {
     let s = st(&app);
+    preview_off(&app);
     // программа уже открыта — показываем её окно (или сворачиваем, если оно и так впереди), а не запускаем вторую
     let open = s.run.lock().unwrap().get(&id).cloned();
     if let Some(h) = open.filter(|h| *h != 0) { let front = *s.last_fg.lock().unwrap() == h; win::toggle_window(h, front); return; }
     let it = { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(id)).cloned()) };
     if let Some(it) = it { launch_item(&app, &it); } else if id == "trash" { launch_item(&app, &json!({ "builtin": "trash" })); }
+}
+fn preview_off(app: &AppHandle) {
+    st(app).pv_want.store(false, SeqCst);
+    if preview::visible() { preview::hide(); let _ = app.emit_to("dock", "dock:hold", false); }
+}
+/// Навели на значок открытой программы — показываем её окна. x — середина значка, y — низ окошка (в точках страницы)
+#[tauri::command]
+fn dock_preview(app: AppHandle, id: Option<String>, x: f64, y: f64) {
+    let s = st(&app);
+    let on = s.cfg.lock().unwrap()["dockPreview"].as_bool().unwrap_or(true) && !s.library.load(SeqCst);
+    let list: Vec<isize> = match &id { Some(i) if on => s.wins.lock().unwrap().get(i).cloned().unwrap_or_default().into_iter().filter(|h| win::alive(*h)).collect(), _ => vec![] };
+    let geo = s.geo.lock().unwrap().get("dock").cloned();
+    let (Some((wx, wy, sc)), false) = (geo, list.is_empty()) else { s.pv_want.store(false, SeqCst); return };
+    let m = mon(&app);
+    s.pv_want.store(true, SeqCst);
+    preview::show(list.into_iter().map(|h| (h, win::window_title(h))).collect(), wx + (x * sc).round() as i32, wy + (y * sc).round() as i32, sc, m.x, m.x + m.w);
+    let _ = app.emit_to("dock", "dock:hold", true);
 }
 /// Картинка того, что под панелью. Ответ: [вид, ширина, высота] + RGBA. Вид: 0 — нельзя, 1 — не изменилось, 2 — новый кадр
 #[tauri::command]
@@ -1059,13 +1096,29 @@ fn cal_file(app: &AppHandle, id: &str) -> PathBuf {
 async fn cal_fetch(app: AppHandle, id: String, url: String) -> Result<String, String> {
     let mut u = url.trim().to_string();
     if let Some(rest) = u.strip_prefix("webcal://") { u = format!("https://{rest}"); }
+    let keep = |text: &str| { let f = cal_file(&app, &id); let _ = std::fs::create_dir_all(f.parent().unwrap()); let _ = std::fs::write(&f, text); };
+    if let Some(src) = tahvel::source(&u) {
+        // школьное расписание: собираем все страницы ответа в один список
+        let src = src?;
+        let mut all: Vec<Value> = vec![];
+        for page in 0..12 {
+            let v = curl(&["-fsSL", "--max-time", "30", "-A", "Mozilla/5.0 GlassDesk", "-H", "Accept: application/json", &tahvel::page_url(&src, now_ms(), page)])
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok()).ok_or_else(|| "Сайт школы не ответил. Попробуй позже".to_string())?;
+            let Some(l) = v["content"].as_array() else { return Err("Сайт школы ответил непонятно".into()) };
+            all.extend(l.iter().map(|e| json!({ "id": e["id"], "date": e["date"], "from": e["timeStart"], "to": e["timeEnd"], "ru": e["nameRu"], "et": e["nameEt"], "note": e["addInfo"],
+                "rooms": e["rooms"].as_array().map(|r| r.iter().map(|x| x["roomCode"].clone()).collect::<Vec<_>>()), "teachers": e["teachers"].as_array().map(|r| r.iter().map(|x| x["name"].clone()).collect::<Vec<_>>()),
+                "group": e["studentGroups"].as_array().and_then(|g| g.iter().find(|x| x["uuid"].as_str().map(|u| u.eq_ignore_ascii_case(&src.group)).unwrap_or(false))).map(|x| x["code"].clone()) })));
+            if v["last"].as_bool().unwrap_or(true) || l.is_empty() { break; }
+        }
+        let text = json!({ "tahvel": all }).to_string();
+        keep(&text);
+        return Ok(text);
+    }
     if !u.starts_with("http://") && !u.starts_with("https://") { return Err("Ссылка должна начинаться с https://".into()); }
     let bytes = curl(&["-fsSL", "--max-time", "30", "-A", "Mozilla/5.0 GlassDesk", &u]).ok_or_else(|| "Не получилось скачать — проверь ссылку и интернет".to_string())?;
     let text = String::from_utf8_lossy(&bytes).to_string();
-    if !text.contains("BEGIN:VCALENDAR") { return Err("По ссылке не календарь. Нужна ссылка на iCal (.ics)".into()); }
-    let f = cal_file(&app, &id);
-    let _ = std::fs::create_dir_all(f.parent().unwrap());
-    let _ = std::fs::write(&f, &text);
+    if !text.contains("BEGIN:VCALENDAR") { return Err("На этой странице нет расписания, которое я умею читать. Подойдёт Tahvel (страница группы) или ссылка .ics".into()); }
+    keep(&text);
     Ok(text)
 }
 #[tauri::command]
@@ -1141,6 +1194,8 @@ fn start_threads(app: &AppHandle) {
     let a = app.clone();
     let mut last_cur = (i32::MIN, i32::MIN);
     let mut bar = bar::Bar::new();
+    let mut pv_away = 0u32;
+    { let a = app.clone(); preview::start(move |e| { match e { preview::Ev::Open(h) => win::raise(h), preview::Ev::Close(h) => win::close_window(h) } preview_off(&a); }); }
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(35));
         let s = st(&a);
@@ -1173,15 +1228,24 @@ fn start_threads(app: &AppHandle) {
                 let _ = a.emit_to(label, "hit", inside);
             }
         }
+        // окошко с картинками окон: живёт, пока мышь на значке, на самом окошке или между ними
+        if let Some((l, t, r, b)) = preview::rect() {
+            let gap = (34.0 * s.geo.lock().unwrap().get("dock").map(|g| g.2).unwrap_or(1.0)) as i32;
+            let on = s.pv_want.load(SeqCst) || (cx >= l - 8 && cx <= r + 8 && cy >= t - 8 && cy <= b + gap);
+            pv_away = if on && !s.library.load(SeqCst) && s.fg.lock().unwrap().as_str() != "full" { 0 } else { pv_away + 1 };
+            if pv_away >= 7 { pv_away = 0; preview_off(&a); }
+        } else { pv_away = 0; }
         // верхняя полоска: выезжает, когда мышь задержалась у верхнего края, и уезжает, когда ушла
         let geo = s.geo.lock().unwrap().get("bar").cloned();
         if let (Some((_, wy, sc)), Some(w)) = (geo, a.get_webview_window("bar")) {
             let h = hwnd_of(&w);
+            let ring = s.alarm.lock().unwrap().is_some();
             let acts = bar.step(bar::In {
                 y: (cy - wy) as f64 / sc,
                 inside: s.inside.lock().unwrap().get("bar").cloned().unwrap_or(false),
                 down: sys::mouse_down(),
-                full: s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst),
+                full: !ring && (s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst)),
+                force: ring,
                 open: s.bar_open.load(SeqCst),
                 real: h.map(win::is_visible).unwrap_or(false),
             });
@@ -1278,11 +1342,13 @@ fn start_threads(app: &AppHandle) {
                 let mut map = HashMap::new();
                 let mut js = serde_json::Map::new();
                 let mut used: Vec<isize> = vec![];
+                let mut wins: HashMap<String, Vec<isize>> = HashMap::new(); // все окна каждой программы — для картинок при наведении
                 for it in &items {
                     let id = it["id"].as_str().unwrap_or("").to_string();
                     if it["builtin"] == "settings" { if a.get_webview_window("settings").is_some() { js.insert(id, json!(1)); } continue; }
                     let hit: Vec<&win::Win> = list.iter().filter(|w| runs(it, w, exes.get(&w.pid).map(|x| x.as_str()).unwrap_or(""), &mut targets)).collect();
                     used.extend(hit.iter().map(|w| w.h));
+                    if !hit.is_empty() { wins.insert(id.clone(), hit.iter().map(|w| w.h).collect()); }
                     if let Some(f) = hit.first() {
                         let act = !own && hit.iter().any(|w| w.h == front && !w.iconic);
                         map.insert(id.clone(), if hit.iter().any(|w| w.h == front) { front } else { f.h });
@@ -1296,6 +1362,7 @@ fn start_threads(app: &AppHandle) {
                     let Some(it) = opened_item(&s, w, &exe) else { continue };
                     let id = it["id"].as_str().unwrap_or("").to_string();
                     let act = !own && w.h == front && !w.iconic;
+                    wins.entry(id.clone()).or_default().push(w.h);
                     if open.iter().any(|x| x["id"] == it["id"]) { if act { map.insert(id.clone(), w.h); js.insert(id, json!(2)); } continue; }
                     if open.len() >= 10 { break; }
                     map.insert(id.clone(), w.h); js.insert(id, json!(if act { 2 } else { 1 }));
@@ -1306,6 +1373,7 @@ fn start_threads(app: &AppHandle) {
                   open.sort_by_key(|x| old.iter().position(|i| *i == x["id"]).unwrap_or(99));
                   if *o != open || tick % 60 == 0 { *o = open.clone(); drop(o); let _ = a.emit_to("dock", "dock:open", open); } }
                 *s.run.lock().unwrap() = map;
+                *s.wins.lock().unwrap() = wins;
                 let v = Value::Object(js);
                 if v != last_run || tick % 60 == 0 { last_run = v.clone(); let _ = a.emit_to("dock", "dock:running", v); }
             }
@@ -1606,6 +1674,8 @@ fn self_install() -> bool {
 /* ================= main ================= */
 fn main() {
     if self_install() { return; }
+    // запуск «помощника» с правами администратора: развернуть одно окно и выйти
+    if let Some(h) = std::env::args().skip_while(|a| a != "--raise").nth(1).and_then(|x| x.parse::<isize>().ok()) { win::raise_now(h); return; }
     let autostart_launch = std::env::args().any(|a| a == "--autostart");
 
     tauri::Builder::default()
@@ -1653,7 +1723,7 @@ fn main() {
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
                 fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
                 back: Mutex::new(Back::default()), run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
-                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false), bar_seq: Mutex::new(0.0), bar_key: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
+                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false), bar_seq: Mutex::new(0.0), alarm: Mutex::new(None), wins: Mutex::new(HashMap::new()), pv_want: AtomicBool::new(false), bar_key: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
             });
             app.manage(state.clone());
             save(&state);
@@ -1690,7 +1760,7 @@ fn main() {
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
-            dock_backdrop, dock_pin, apps_pin, bar_open, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+            dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
         .expect("GlassDesk: не удалось запуститься")

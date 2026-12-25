@@ -29,6 +29,8 @@
     dockPick: () => inv('dock_pick'),
     dockRemove: (id) => inv('dock_remove', { id }),
     appsPin: (id, to) => inv('apps_pin', { id, to }),
+    dockPreview: (id, x, y) => inv('dock_preview', { id, x, y }),
+    alarmSet: (name) => inv('alarm_set', { name }),
     dockPin: (id, to) => inv('dock_pin', { id, to: to ?? null }),
     barOpen: (v, n) => inv('bar_open', { v, n }),
     barFocus: (v) => inv('bar_focus', { v }),

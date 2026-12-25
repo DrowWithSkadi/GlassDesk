@@ -54,7 +54,7 @@
 
     api.on('media', (m) => { GD.lastMedia = m; GD.emit('media', m); });
     api.on('audio', (b) => { GD.lastAudio = { at: performance.now(), b }; });
-    api.on('desk:covered', (v) => { document.documentElement.classList.toggle('covered', v); if (typeof FX !== 'undefined') FX.pause(v); });
+    api.on('desk:covered', (v) => { document.documentElement.classList.toggle('covered', v); if (typeof FX !== 'undefined') FX.pause(v); GD.emit('pulse'); });
     api.on('cursor', (c) => { if (Array.isArray(c) && typeof FX !== 'undefined') FX.cursor(c[0], c[1]); });
 
     function makeCtx() {
@@ -241,7 +241,7 @@
       closePop();
       const box = document.createElement('div');
       box.className = 'pop ' + (o.cls || ''); if (o.w) box.style.width = o.w + 'px';
-      layer.appendChild(box);
+      document.body.appendChild(box); // поверх снега
       GD.glass(box, { rect: () => ({ left: box.offsetLeft, top: box.offsetTop }) });
       const inner = document.createElement('div');
       inner.style.position = 'relative';

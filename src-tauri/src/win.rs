@@ -413,12 +413,12 @@ pub fn exe_of(pid: u32) -> String {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
     unsafe {
-        let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return exe_of_guarded(pid) };
         let mut buf = [0u16; 520];
         let mut n = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
         let _ = CloseHandle(ph);
-        if ok { String::from_utf16_lossy(&buf[..n as usize]).to_lowercase() } else { String::new() }
+        if ok { String::from_utf16_lossy(&buf[..n as usize]).to_lowercase() } else { exe_of_guarded(pid) }
     }
 }
 /// Иконка программы сменилась — просим Проводник обновить ярлыки
@@ -429,9 +429,52 @@ pub fn toggle_window(raw: isize, front: bool) {
     let h = hwnd_from(raw);
     unsafe {
         if !IsWindow(Some(h)).as_bool() { return; }
-        if front && !IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_MINIMIZE); return; }
-        if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
+        if front && !IsIconic(h).as_bool() { let _ = ShowWindowAsync(h, SW_MINIMIZE); return; }
+    }
+    raise(raw);
+}
+/// Развернуть окно и вывести вперёд. Игры часто запущены от администратора, и обычные просьбы от нас Windows им не передаёт,
+/// поэтому пробуем по очереди: обычный способ, потом тот, которым пользуется Alt+Tab, и в крайнем случае — просим разрешение
+pub fn raise(raw: isize) { std::thread::spawn(move || if !raise_now(raw) { raise_admin(raw); }); }
+pub fn raise_now(raw: isize) -> bool {
+    let h = hwnd_from(raw);
+    let wait = |ms: u64, ok: &dyn Fn() -> bool| { for _ in 0..ms / 25 { if ok() { return true; } std::thread::sleep(std::time::Duration::from_millis(25)); } ok() };
+    unsafe {
+        let up = || !IsIconic(h).as_bool();
+        if !IsWindow(Some(h)).as_bool() { return true; }
+        if !up() { let _ = ShowWindowAsync(h, SW_RESTORE); wait(250, &up); }
+        if !up() { SwitchToThisWindow(h, true); wait(500, &up); }
+        if !up() { let _ = PostMessageW(Some(h), WM_SYSCOMMAND, windows::Win32::Foundation::WPARAM(SC_RESTORE as usize), windows::Win32::Foundation::LPARAM(0)); wait(300, &up); }
+        if !up() { return false; }
         let _ = SetForegroundWindow(h);
+        if !wait(150, &|| GetForegroundWindow() == h) { SwitchToThisWindow(h, true); }
+        true
+    }
+}
+fn raise_admin(raw: isize) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    unsafe { ShellExecuteW(None, w!("runas"), &HSTRING::from(exe.as_os_str()), &HSTRING::from(format!("--raise {raw}")), PCWSTR::null(), SW_SHOWNORMAL); }
+}
+pub fn alive(raw: isize) -> bool { unsafe { IsWindow(Some(hwnd_from(raw))).as_bool() } }
+
+/// Путь к программе, которая не даёт себя открыть (защита игры): узнаём у самой Windows
+fn exe_of_guarded(pid: u32) -> String {
+    #[repr(C)] struct Info { pid: usize, len: u16, max: u16, buf: *mut u16 }
+    #[link(name = "ntdll")] extern "system" { fn NtQuerySystemInformation(class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> i32; }
+    unsafe {
+        let mut b = [0u16; 1024];
+        let mut i = Info { pid: pid as usize, len: 0, max: 2046, buf: b.as_mut_ptr() };
+        if NtQuerySystemInformation(88, &mut i as *mut _ as *mut c_void, std::mem::size_of::<Info>() as u32, std::ptr::null_mut()) < 0 { return String::new(); }
+        let p = String::from_utf16_lossy(&b[..(i.len as usize / 2).min(1023)]);
+        // \Device\HarddiskVolume3\... → C:\...
+        for l in b'A'..=b'Z' {
+            let mut t = [0u16; 512];
+            let n = windows::Win32::Storage::FileSystem::QueryDosDeviceW(&HSTRING::from(format!("{}:", l as char)), Some(&mut t));
+            if n == 0 { continue; }
+            let dev = String::from_utf16_lossy(&t[..t.iter().position(|c| *c == 0).unwrap_or(0)]);
+            if !dev.is_empty() && p.starts_with(&format!("{dev}\\")) { return format!("{}:{}", l as char, &p[dev.len()..]).to_lowercase(); }
+        }
+        String::new()
     }
 }
 

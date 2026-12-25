@@ -17,6 +17,8 @@ pub struct In {
     pub full: bool,
     /// открыто меню питания или окошко управления
     pub open: bool,
+    /// звонит таймер — панель выезжает сама, чтобы его можно было выключить
+    pub force: bool,
     /// окно и правда на экране
     pub real: bool,
 }
@@ -43,16 +45,16 @@ impl Bar {
         match self.st {
             St::Hidden => {
                 self.near = if edge && !i.down { self.near + 1 } else { 0 };
-                if self.near >= DWELL { self.near = 0; self.away = 0; self.st = St::Shown; out.push(Act::Show); }
+                if self.near >= DWELL || i.force { self.near = 0; self.away = 0; self.st = St::Shown; out.push(Act::Show); }
             }
             St::Shown => {
                 let mut open = i.open;
                 if open && (i.full || (press && !i.inside)) { out.push(Act::ClosePanel); open = false; }
-                self.away = if open || (strip && !i.full) || (i.inside && !i.full) { 0 } else { self.away + 1 };
+                self.away = if i.force || open || (strip && !i.full) || (i.inside && !i.full) { 0 } else { self.away + 1 };
                 if self.away >= LEAVE || i.full { self.away = 0; self.st = St::Closing(0); out.push(Act::SlideOut); }
             }
             St::Closing(n) => {
-                if strip { self.st = St::Shown; self.away = 0; out.push(Act::SlideIn); }
+                if strip || i.force { self.st = St::Shown; self.away = 0; out.push(Act::SlideIn); }
                 else if n + 1 >= SLIDE { self.reset(); out.push(Act::Gone); }
                 else { self.st = St::Closing(n + 1); }
             }
@@ -66,13 +68,13 @@ impl Bar {
 mod tests {
     use super::*;
     /// Маленькая модель окна: выполняет команды, как это делает программа
-    struct W { b: Bar, vis: bool, open: bool }
+    struct W { b: Bar, vis: bool, open: bool, force: bool }
     impl W {
-        fn new() -> Self { W { b: Bar::new(), vis: false, open: false } }
+        fn new() -> Self { W { b: Bar::new(), vis: false, open: false, force: false } }
         fn go(&mut self, n: u32, y: f64, down: bool, full: bool) {
             for _ in 0..n {
                 let inside = self.vis && (y <= 32.0 || (self.open && y <= 300.0));
-                for a in self.b.step(In { y, inside, down, full, open: self.open, real: self.vis }) {
+                for a in self.b.step(In { y, inside, down, full, open: self.open, force: self.force, real: self.vis }) {
                     match a { Act::Show => self.vis = true, Act::ClosePanel | Act::SlideOut => self.open = false, Act::Gone => { self.vis = false; self.open = false; } Act::SlideIn => {} }
                 }
             }
@@ -83,6 +85,7 @@ mod tests {
     #[test] fn click_opens_and_stays() { let mut w = W::new(); w.hover(); w.go(3, 15.0, true, false); w.open = true; w.go(3, 15.0, false, false); w.go(400, 200.0, false, false); assert!(w.vis && w.open); w.go(3, 200.0, true, false); assert!(w.open); w.go(2, 700.0, false, false); w.go(2, 700.0, true, false); assert!(!w.open); w.go(30, 700.0, false, false); assert!(!w.vis); w.hover(); assert!(w.vis); }
     #[test] fn window_vanishes_with_panel_open() { let mut w = W::new(); w.hover(); w.open = true; w.go(5, 100.0, false, false); w.vis = false; w.go(10, 100.0, false, false); w.hover(); assert!(w.vis); }
     #[test] fn comes_back_while_sliding() { let mut w = W::new(); w.hover(); w.go(12, 300.0, false, false); w.go(50, 20.0, false, false); assert!(w.vis && w.b.st == St::Shown); }
+    #[test] fn alarm() { let mut w = W::new(); w.force = true; w.go(300, 500.0, false, false); assert!(w.vis); w.force = false; w.go(30, 500.0, false, false); assert!(!w.vis); }
     #[test] fn game() { let mut w = W::new(); w.hover(); w.open = true; w.go(20, 0.0, false, true); assert!(!w.vis); w.go(50, 0.0, false, true); assert!(!w.vis); w.hover(); assert!(w.vis); }
     /// Полмиллиона случайных шагов, окно иногда пропадает само: панель всегда можно открыть снова
     #[test] fn never_stuck() {

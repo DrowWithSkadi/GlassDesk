@@ -13,6 +13,7 @@
   .vis #bar { transform: none; }
   #app { padding: 0 8px; font-weight: 650; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sp { flex: 1; }
+  #alarm { position: absolute; left: 50%; top: 3px; transform: translateX(-50%); height: 26px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 11px; border: 0; border-radius: 13px; background: rgb(var(--ac)); color: #10151c; font: inherit; font-weight: 650; white-space: nowrap; } #alarm[hidden] { display: none; } #alarm i { font-style: normal; padding: 3px 11px; border-radius: 10px; background: #10151c; color: #fff; } #alarm:hover i { background: #2b3444; }
   .b { height: 24px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: default; white-space: nowrap; }
   .b:hover { background: rgba(255, 255, 255, .13); }
   .b.on { background: rgba(255, 255, 255, .2); }
@@ -67,7 +68,7 @@
 </head>
 <body>
   <div id="bar"><div id="bg"><i class="wall-align"></i></div>
-    <button class="b" id="pw" title="Выключить, перезагрузить, спящий режим"></button><span id="app"></span><span class="sp"></span>
+    <button class="b" id="pw" title="Выключить, перезагрузить, спящий режим"></button><span id="app"></span><span class="sp"></span><button id="alarm" hidden></button>
     <button class="b" id="lang" title="Сменить язык"></button>
     <button class="b" id="wifi"></button><button class="b" id="bt"></button>
     <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
@@ -278,6 +279,9 @@
     GD.on('config', draw);
     const D = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
     (function tick() { const d = new Date(), c = $('clock'); c.hidden = !(GD.cfg.bar || {}).clock; put(c, `${D[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}&nbsp;&nbsp;${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); setTimeout(tick, 1000 - d.getMilliseconds()); })();
+    const alarm = (n) => { const a = $('alarm'); a.hidden = !n; if (n) a.innerHTML = `${ln('bell', 16)}<span>${GD.esc(n)}: время вышло</span><i>Выключить</i>`; };
+    $('alarm').onclick = () => { alarm(null); api.sysDo('alarm'); };
+    api.on('alarm', alarm); alarm(s.alarm); if (s.alarm) body.classList.add('vis');
     addEventListener('resize', hits); draw(); GD.updateGlass();
   })();
   </script>
