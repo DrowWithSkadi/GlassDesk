@@ -36,6 +36,7 @@ struct St {
     data: PathBuf,
     edit: AtomicBool,
     hidden: AtomicBool,
+    snow_active: AtomicBool,
     taskbar_hidden: AtomicBool,
     library: AtomicBool,
     quitting: AtomicBool,
@@ -799,6 +800,7 @@ fn apply_all(app: &AppHandle) {
     let s = st(app);
     sync_dock(app);
     sync_bar(app);
+    s.snow_active.store(s.cfg.lock().unwrap()["effects"]["snow"].as_bool().unwrap_or(false), SeqCst);
     let (hide_tb, autostart) = { let c = s.cfg.lock().unwrap(); (c["system"]["hideTaskbar"].as_bool().unwrap_or(false), c["system"]["autostart"].as_bool().unwrap_or(true)) };
     if hide_tb != s.taskbar_hidden.load(SeqCst) {
         s.taskbar_hidden.store(hide_tb, SeqCst);
@@ -822,7 +824,9 @@ async fn config_set(app: AppHandle, patch: Value) -> Value {
     let s = st(&app);
     { let mut c = s.cfg.lock().unwrap(); defaults::merge(&mut c, &patch); }
     save(&s);
-    apply_all(&app);
+    if ["dock", "bar", "system", "effects"].iter().any(|k| patch.get(*k).is_some()) {
+        apply_all(&app);
+    }
     broadcast_cfg(&app);
     cfg_get(&app)
 }
@@ -1231,7 +1235,7 @@ fn start_threads(app: &AppHandle) {
         if s.quitting.load(SeqCst) { break; }
         let (cx, cy) = win::cursor();
         // где курсор — для Снежка (бегает за мышкой, хватается за неё), даже когда окно пропускает клики
-        if (cx, cy) != last_cur && !s.hidden.load(SeqCst) && !s.covered.load(SeqCst) {
+        if (cx, cy) != last_cur && s.snow_active.load(SeqCst) && !s.hidden.load(SeqCst) && !s.covered.load(SeqCst) {
             last_cur = (cx, cy);
             if let Some((wx, wy, sc)) = s.geo.lock().unwrap().get("desktop").cloned() {
                 let _ = a.emit_to("desktop", "cursor", ((cx - wx) as f64 / sc, (cy - wy) as f64 / sc));
@@ -1240,8 +1244,7 @@ fn start_threads(app: &AppHandle) {
         for label in ["desktop", "dock", "bar"] {
             if (label == "desktop" && (s.edit.load(SeqCst) || s.hidden.load(SeqCst))) || (label == "dock" && s.library.load(SeqCst)) { continue; }
             let Some((wx, wy, sc)) = s.geo.lock().unwrap().get(label).cloned() else { continue };
-            let rects = s.hits.lock().unwrap().get(label).cloned().unwrap_or_default();
-            let inside = rects.iter().any(|r| {
+            let inside = s.hits.lock().unwrap().get(label).into_iter().flatten().any(|r| {
                 let (x0, y0) = (wx as f64 + r.x * sc, wy as f64 + r.y * sc);
                 (cx as f64) >= x0 && (cx as f64) <= x0 + r.w * sc && (cy as f64) >= y0 && (cy as f64) <= y0 + r.h * sc
             });
@@ -1745,6 +1748,7 @@ fn main() {
             let (cfg, fresh) = load_cfg(&data, wa);
             let apps_cache: Vec<Value> = std::fs::read_to_string(data.join("apps.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
             let state: S = Arc::new(St {
+                snow_active: AtomicBool::new(cfg["effects"]["snow"].as_bool().unwrap_or(false)),
                 cfg: Mutex::new(cfg), data: data.clone(), edit: AtomicBool::new(false), hidden: AtomicBool::new(false),
                 taskbar_hidden: AtomicBool::new(false), library: AtomicBool::new(false), quitting: AtomicBool::new(false),
                 hits: Mutex::new(HashMap::new()), inside: Mutex::new(HashMap::new()), geo: Mutex::new(HashMap::new()),

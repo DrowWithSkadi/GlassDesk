@@ -131,6 +131,7 @@
       const d = GD.cfg.dock, F = Math.max(1, d.magnify);
       const s = sigOf(d.items);
       if (s === sig || drag) return;
+      setTip(null);
       sig = s;
       body.style.setProperty('--s', d.size + 'px');
       body.style.setProperty('--big', Math.round(d.size * F) + 'px'); // значок сразу нарисован в большом размере и только уменьшается — всегда чёткий
@@ -183,7 +184,10 @@
       });
       for (; sn < 2; sn++) if (L.seps[sn]) L.seps[sn].style.display = 'none';
       moveTip();
-      GD.updateGlass(glass); placeLive();
+      if (L.glassLeft !== L.x || L.glassWidth !== L.w || L.glassSize !== S || now) {
+        L.glassLeft = L.x; L.glassWidth = L.w; L.glassSize = S;
+        GD.updateGlass(glass); placeLive();
+      }
       return e;
     }
     // пружина: одна на «насколько раскрыто» и мягкое следование за мышкой
@@ -212,7 +216,7 @@
 
     function marks() { for (const o of L.its) { const st = run[o.id]; o.dot.classList.toggle('on', !!st); o.dot.classList.toggle('act', st === 2); } }
     api.on('dock:open', (v) => { opened = v || []; render(); });
-    api.on('dock:running', (r) => { run = r || {}; marks(); });
+    api.on('dock:running', (r) => { run = r || {}; marks(); if (tipFor && !run[tipFor.id]) peek(null); });
 
     function bind(o) {
       const n = o.n, id = o.id;
@@ -280,9 +284,9 @@
     }
     const shown = () => !wrap.classList.contains('hidden') && !libOn;
     async function liveLoop() {
-      if (live.busy) return; live.busy = true;
+      if (live.busy || GD.cfg.dockOpacity === 0) return; live.busy = true;
       let bad = 0;
-      while (over && (shown() || live.want)) {
+      while (over && GD.cfg.dockOpacity !== 0 && (shown() || live.want)) {
         const k = await liveFrame();
         if (k < 0) { if (++bad > 3) { root.classList.add('is-flat'); break; } }
         else { bad = 0; root.classList.remove('is-flat'); if (live.on && !glass.live) { glass.live = true; root.classList.add('is-live'); } }
@@ -290,7 +294,7 @@
         await new Promise((r) => setTimeout(r, k === 2 ? 33 : 110)); // картинка стоит — почти не работаем
       }
       live.busy = false;
-      if (!over) stopLive();
+      if (!over || GD.cfg.dockOpacity === 0) stopLive();
     }
     function stopLive() { live.on = false; glass.live = false; root.classList.remove('is-live', 'is-flat'); GD.updateGlass(glass); }
     api.on('dock:over', (v) => { over = v; if (v) { if (shown()) liveLoop(); } else if (!live.busy) stopLive(); });
@@ -305,7 +309,7 @@
       if (!wantHidden()) {
         if (wrap.classList.contains('hidden')) {
           // сначала берём картинку под панелью, потом показываем — обои не мелькают
-          if (over) { live.want = true; const p = liveFrame(); await Promise.race([p, new Promise((r) => setTimeout(r, 140))]); if (live.on) { glass.live = true; root.classList.add('is-live'); } if (wantHidden()) return; }
+          if (over && GD.cfg.dockOpacity !== 0) { live.want = true; const p = liveFrame(); await Promise.race([p, new Promise((r) => setTimeout(r, 140))]); if (live.on) { glass.live = true; root.classList.add('is-live'); } if (wantHidden()) return; }
           wrap.classList.remove('hidden');
         }
         if (over) liveLoop();
@@ -521,7 +525,11 @@
     window.addEventListener('keydown', (e) => { if (libOn && e.target !== q && e.key.length === 1) q.focus(); });
     document.getElementById('lbIn').addEventListener('click', (e) => { if (!e.target.closest('[data-id],[data-cat],.lb-search,.lb-modes,button') && !noClick()) { if (catFilter) upFolder(); else api.libraryClose(); } });
 
-    GD.on('config', () => { render(); layout(); updateVis(0); });
+    GD.on('config', () => {
+      if (GD.cfg.dockPreview === false) peek(null);
+      if (GD.cfg.dockOpacity === 0 && live.on) stopLive();
+      render(); layout(); updateVis(0);
+    });
     render();
     requestAnimationFrame(() => requestAnimationFrame(() => { wrap.classList.remove('boot'); }));
     updateVis(1800);

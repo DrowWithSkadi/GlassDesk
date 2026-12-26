@@ -108,7 +108,7 @@ const FX = (() => {
   // снежинка нарисована один раз, дальше только копируется
   let dot = null, roll = null;
   function brushSnow(piles, m, now) {
-    if (roll && now - roll.at > 850) roll = null;
+    if (roll && (now - roll.at > 850 || !piles.includes(roll.p))) roll = null;
     if (SM.drag || now - m.mt > 100 || m.mt === m.brushed) return;
     m.brushed = m.mt;
     for (const p of piles) {
@@ -1174,7 +1174,7 @@ const FX = (() => {
     },
     sync(effects) {
       cfg = effects || {};
-      if (!on('snow')) { st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
+      if (!on('snow')) { roll = null; st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
       if (!on('rain')) st.rain = [];
       if (!on('dust')) st.dust = [];
       if (anyOn() && !running && !paused) { running = true; last = 0; requestAnimationFrame(frame); }
