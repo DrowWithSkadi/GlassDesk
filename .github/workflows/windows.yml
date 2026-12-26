@@ -1,0 +1,15 @@
+name: Windows build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassDesk-debug
+          path: src-tauri/target/debug/glassdesk.exe
+          if-no-files-found: error

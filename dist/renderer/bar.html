@@ -72,7 +72,7 @@
     <button class="b" id="lang" title="Сменить язык"></button>
     <button class="b" id="wifi"></button><button class="b" id="bt"></button>
     <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
-    <span class="b" id="clock"></span><button class="b" id="bell" title="Уведомления"></button>
+    <span class="b" id="clock"></span><button class="b" id="prefs" hidden title="Настройки GlassDesk">⚙</button><button class="b" id="bell" title="Уведомления"></button>
   </div>
   <div class="p m" id="m">
     <button class="t" data-pw="sleep"><span class="c"></span><div><b>Спящий режим</b></div></button>
@@ -105,14 +105,18 @@
     let esBusy = false, esErr = '';
     function draw() {
       const c = GD.cfg.bar || {}, pc = (x) => c.percent === false ? '' : `<span>${x}%</span>`;
+      $('bg').style.opacity = (c.opacity ?? 92) / 100;
+      $('pw').hidden = c.pw === false;
+      $('bell').hidden = c.bell === false;
+      $('prefs').hidden = !c.prefs;
       put($('app'), c.app === false ? '' : GD.esc(s.app || ''));
       const lang = $('lang'); lang.hidden = c.lang === false || !s.lang; put(lang, s.lang || '');
       const net = s.net || {}, wf = s.wifi !== false ? net.wifi : null, nm = (x) => `<span class="nm">${GD.esc(x)}</span>`;
-      const w = $('wifi'); w.hidden = s.wifi == null && !wf; w.classList.toggle('off', !wf); put(w, ln(wf ? 'wifi' : 'wifi0', 18) + nm(wf ? wf.name : 'Wi-Fi')); w.title = wf ? 'Wi-Fi: ' + wf.name : s.wifi === false ? 'Wi-Fi выключен' : 'Wi-Fi не подключён';
-      const b = $('bt'); b.hidden = s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17) + nm('Bluetooth')); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
-      const br = $('bri'); br.hidden = s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
-      const v = $('vol'); v.hidden = !s.vol; if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
-      const bt = $('bat'); bt.hidden = !s.bat;
+      const w = $('wifi'); w.hidden = c.wifi === false || s.wifi == null && !wf; w.classList.toggle('off', !wf); put(w, ln(wf ? 'wifi' : 'wifi0', 18) + nm(wf ? wf.name : 'Wi-Fi')); w.title = wf ? 'Wi-Fi: ' + wf.name : s.wifi === false ? 'Wi-Fi выключен' : 'Wi-Fi не подключён';
+      const b = $('bt'); b.hidden = c.bt === false || s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17) + nm('Bluetooth')); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
+      const br = $('bri'); br.hidden = c.bri === false || s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
+      const v = $('vol'); v.hidden = c.vol === false || !s.vol; if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
+      const bt = $('bat'); bt.hidden = c.bat === false || !s.bat;
       if (s.bat) { put(bt, `<span class="bat ${s.bat.es === 'on' ? 'es' : s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.es === 'on' ? 'Энергосбережение включено' : s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
       if (cur === 'w') drawWifi(); if (cur === 'b') drawBt();
       if (cur !== 'p') return;
@@ -264,6 +268,7 @@
     $('tEs').onclick = () => { if (esBusy || !s.bat) return; const on = s.bat.es === 'off' || !s.bat.es; if (esErr) { esErr = ''; panel(null); return api.sysDo('power'); } esBusy = true; draw(); api.sysDo('es:' + (on ? 1 : 0)); };
     api.on('es', (e) => { esBusy = false; esErr = e ? e + '. Нажми, чтобы открыть настройки' : ''; draw(); });
     put($('tEs').querySelector('.c'), ln('leaf', 18));
+    $('prefs').onclick = () => { panel(null); api.openSettings('dock'); };
     $('bell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
     $('tTray').onclick = () => { panel(null); api.sysDo('peek'); };

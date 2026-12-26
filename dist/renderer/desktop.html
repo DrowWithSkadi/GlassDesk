@@ -31,13 +31,15 @@
   .wg-i .sz { display: flex; gap: 4px; margin-top: auto; }
   .wg-i .sz button { flex: 1; height: 26px; border-radius: 13px; border: 0; font: 600 12px var(--font); color: var(--fg); background: rgba(255, 255, 255, .16); cursor: pointer; }
   .wg-i .sz button:hover { background: var(--accent); color: var(--ink); }
+  .editing #dim.grid { background-image: linear-gradient(#ffffff26 1px, transparent 1px), linear-gradient(90deg, #ffffff26 1px, transparent 1px); background-size: 16px 16px; }
+  @media(max-width: 640px) { #bar .t { display:none } #bar button { padding:0 10px; white-space:nowrap } }
 </style>
 </head>
 <body>
   <canvas id="fxBack"></canvas><canvas id="fxFront"></canvas>
   <div id="dim"></div>
   <div id="layer"></div>
-  <div id="bar"><div class="t">Режим правки<small>Перетаскивай виджеты · Esc — выйти</small></div><button class="pill" id="addBtn">Добавить виджет</button><button class="pill blue" id="doneBtn">Готово</button></div>
+  <div id="bar"><div class="t">Режим правки<small>Перетаскивай виджеты · Esc — выйти</small></div><button class="pill" id="gridBtn" title="Шаг 16 пикселей. Зажми Alt для свободного движения">Сетка</button><button class="pill" id="addBtn">Добавить виджет</button><button class="pill blue" id="doneBtn">Готово</button></div>
   <div id="sheet"><h3>Добавить виджет <button class="pill" id="sheetClose" style="height:32px;padding:0 14px">Закрыть</button></h3><div class="wg" id="wg"></div></div>
   <script src="tauri-api.js"></script>
   <script src="common.js"></script>
@@ -186,6 +188,19 @@
     }
 
     /* Перетаскивание в режиме правки */
+    const gridBtn = document.getElementById('gridBtn');
+    let snap = localStorage.getItem('widgetGrid') === 'on';
+    function displayGrid() {
+      gridBtn.classList.toggle('blue', snap);
+      gridBtn.setAttribute('aria-pressed', String(snap));
+      document.getElementById('dim').classList.toggle('grid', snap);
+    }
+    gridBtn.onclick = () => {
+      snap = !snap;
+      displayGrid();
+      localStorage.setItem('widgetGrid', snap ? 'on' : 'off');
+    };
+    displayGrid();
     function enableDrag(card) {
       let sx, sy, ox, oy, moved;
       card.addEventListener('pointerdown', (e) => {
@@ -198,8 +213,10 @@
       });
       card.addEventListener('pointermove', (e) => {
         if (dragging !== card) return;
-        const nx = Math.max(-20, Math.min(innerWidth - card.offsetWidth + 20, ox + e.clientX - sx));
-        const ny = Math.max(-20, Math.min(innerHeight - card.offsetHeight + 20, oy + e.clientY - sy));
+        const step = snap && !e.altKey ? 16 : 1;
+        const align = (v, limit) => Math.max(-20, Math.min(limit + 20, Math.round(v / step) * step));
+        const nx = align(ox + e.clientX - sx, innerWidth - card.offsetWidth);
+        const ny = align(oy + e.clientY - sy, innerHeight - card.offsetHeight);
         card.style.left = nx + 'px'; card.style.top = ny + 'px';
         moved = true;
         GD.updateGlass();
@@ -216,7 +233,7 @@
         reportHits();
       };
       card.addEventListener('pointerup', end);
-      card.addEventListener('pointercancel', end);
+      card.addEventListener('pointercancel', end); card.addEventListener('lostpointercapture', end);
     }
 
     /* Клики сквозь пустые места рабочего стола: ловим мышь только над виджетами */
