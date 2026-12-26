@@ -9,6 +9,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 static APP: &[u8] = include_bytes!("../payload/GlassDesk.exe");
+#[cfg(not(target_env = "msvc"))]
 static LOADER: &[u8] = include_bytes!("../payload/WebView2Loader.dll");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -64,7 +65,11 @@ fn main() {
     if let Err(e) = std::fs::create_dir_all(&dir) { return msg(&format!("Не удалось создать папку программы:\n{e}"), MB_ICONERROR); }
     let mut ok = false;
     for _ in 0..8 {
-        if std::fs::write(&exe, APP).is_ok() && std::fs::write(dir.join("WebView2Loader.dll"), LOADER).is_ok() { ok = true; break; }
+        #[cfg(target_env = "msvc")]
+        let loader_ready = true;
+        #[cfg(not(target_env = "msvc"))]
+        let loader_ready = std::fs::write(dir.join("WebView2Loader.dll"), LOADER).is_ok();
+        if loader_ready && std::fs::write(&exe, APP).is_ok() { ok = true; break; }
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
     if !ok { return msg("Не удалось записать файлы GlassDesk. Закрой программу и попробуй снова.", MB_ICONERROR); }

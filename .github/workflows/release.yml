@@ -1,0 +1,79 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check release version
+        id: version
+        run: |
+          $v = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $old = (Get-Content -Raw update.json | ConvertFrom-Json).version
+          if ($v -notmatch '^\d+\.\d+\.\d+$' -or [version]$v -lt [version]$old) { throw 'Invalid version' }
+          foreach ($dir in 'setup','src-tauri') {
+            if (!(Get-Content "$dir/Cargo.toml" | Select-String -SimpleMatch "version = `"$v`"")) { throw "Version mismatch in $dir" }
+          }
+          if ($v -eq $old -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            git ls-remote --exit-code origin "refs/tags/v$v"
+            if ($LASTEXITCODE -eq 0) { throw 'Already released' }
+            if ($LASTEXITCODE -ne 2) { throw 'Cannot check tags' }
+            $global:LASTEXITCODE = 0
+          }
+          if ($v -ne $old -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { "version=$v" >> $env:GITHUB_OUTPUT }
+      - if: steps.version.outputs.version
+        run: node tests/renderer.cjs
+      - if: steps.version.outputs.version
+        name: Build Windows x64 application and installer
+        run: |
+          cargo build --release --locked --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force setup/payload
+          Copy-Item src-tauri/target/release/glassdesk.exe setup/payload/GlassDesk.exe
+          Copy-Item setup/payload/GlassDesk.exe GlassDesk.exe
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -property installationPath
+          $dump = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $deps = & $dump.FullName /dependents GlassDesk.exe
+          if ($LASTEXITCODE -or ($deps -match 'WebView2Loader.dll')) { throw 'Expected a static WebView2 loader' }
+          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          Push-Location setup
+          & $rc.FullName /fo payload/icon.res icon.rc
+          if ($LASTEXITCODE) { exit 1 }
+          Pop-Location
+          cargo rustc --release --locked --manifest-path setup/Cargo.toml -- -C "link-arg=$pwd\setup\payload\icon.res"
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item setup/target/release/glassdesk-setup.exe GlassDesk-Setup.exe
+      - if: steps.version.outputs.version
+        name: Publish binaries and versioned downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $tag = "v$env:VERSION"
+          $manifest = Get-Content -Raw update.json | ConvertFrom-Json
+          $manifest.version = $env:VERSION
+          $manifest.notes = (Get-Content -Raw RELEASE.md).Trim()
+          $manifest.sha256 = (Get-FileHash GlassDesk.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifest.exe = 'GlassDesk.exe'
+          $manifest | ConvertTo-Json | Set-Content -Encoding utf8NoBOM update.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add GlassDesk.exe GlassDesk-Setup.exe update.json
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 1) {
+            git commit -m "Publish GlassDesk $tag for Windows x64"
+            if ($LASTEXITCODE) { exit 1 }
+            git push origin HEAD:main
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          $sha = git rev-parse HEAD
+          gh release create $tag GlassDesk-Setup.exe GlassDesk.exe --target $sha --title "GlassDesk $env:VERSION" --notes-file RELEASE.md --latest

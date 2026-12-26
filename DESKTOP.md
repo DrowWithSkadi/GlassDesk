@@ -7,7 +7,7 @@ node tests/renderer.cjs
 cargo build --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-Сборка для проверки появится в src-tauri/target/debug/glassdesk.exe. В GitHub Actions скачай артефакт GlassDesk-debug из успешного запуска Windows build. Перед запуском закрой уже работающую копию GlassDesk через трей. Файлы EXE в корне и update.json относятся к предыдущему релизу.
+Сборка для проверки появится в src-tauri/target/debug/glassdesk.exe. В GitHub Actions скачай артефакт GlassDesk-debug из успешного запуска Windows build. Перед запуском закрой уже работающую копию GlassDesk через трей. Для обычной установки используй раздел Releases.
 
 ## Ручная проверка
 
