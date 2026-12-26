@@ -61,7 +61,7 @@ unsafe fn clear(d: &mut Data) { for c in d.cards.drain(..) { if c.thumb != 0 { l
 
 unsafe fn build(h: HWND, r: Req) {
     let s = |v: f64| (v * r.scale).round() as i32;
-    let (pad, head, maxw, maxh, gap) = (s(8.0), s(30.0), s(232.0), s(136.0), s(6.0));
+    let (pad, head, maxw, maxh, gap) = (s(2.0), s(28.0), s(232.0), s(136.0), s(2.0));
     let mut d = DATA.lock().unwrap();
     clear(&mut d);
     d.scale = r.scale;
@@ -73,7 +73,7 @@ unsafe fn build(h: HWND, r: Req) {
         if let Ok(id) = DwmRegisterThumbnail(h, HWND(src as *mut c_void)) {
             t = id;
             if let Ok(z) = DwmQueryThumbnailSourceSize(id) { if z.cx > 40 && z.cy > 40 { let k = (maxw as f64 / z.cx as f64).min(maxh as f64 / z.cy as f64).min(1.0 * r.scale); tw = (z.cx as f64 * k) as i32; th = (z.cy as f64 * k) as i32; } }
-            if tw == 0 { let _ = DwmUnregisterThumbnail(id); t = 0; }
+            if tw == 0 || th == 0 { let _ = DwmUnregisterThumbnail(id); t = 0; tw = 0; th = 0; }
         }
         let cw = tw.max(s(168.0)) + pad * 2;
         if x + cw + gap > room && !d.cards.is_empty() { if t != 0 { let _ = DwmUnregisterThumbnail(t); } break; }
@@ -91,7 +91,12 @@ unsafe fn build(h: HWND, r: Req) {
     for (t, rc) in thumbs {
         if t == 0 { continue; }
         let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY, rcDestination: rc, opacity: 255, fVisible: true.into(), ..Default::default() };
-        let _ = DwmUpdateThumbnailProperties(t, &p);
+        if DwmUpdateThumbnailProperties(t, &p).is_err() {
+            let _ = DwmUnregisterThumbnail(t);
+            if let Some(card) = DATA.lock().unwrap().cards.iter_mut().find(|c| c.thumb == t) {
+                card.thumb = 0;
+            }
+        }
     }
     let _ = InvalidateRect(Some(h), None, false);
 }
@@ -121,10 +126,10 @@ unsafe fn paint(h: HWND) {
             let _ = RoundRect(mem, c.rc.left, c.rc.top, c.rc.right + 1, c.rc.bottom + 1, s(14.0), s(14.0));
             SelectObject(mem, ob); SelectObject(mem, op); let _ = DeleteObject(br.into());
         }
-        let r = RECT { left: c.rc.left + s(10.0), top: c.rc.top, right: if hot { c.x.left - s(4.0) } else { c.rc.right - s(10.0) }, bottom: c.rc.top + s(31.0) };
+        let r = RECT { left: c.rc.left + s(10.0), top: c.rc.top, right: if hot { c.x.left - s(4.0) } else { c.rc.right - s(10.0) }, bottom: c.rc.top + s(28.0) };
         text(&c.title, r, 0xFFFFFF, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         if hot { text("✕", c.x, if matches!(d.hover, Some((_, true))) { 0x7078FF } else { 0xD8D8D8 }, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX); }
-        if c.thumb == 0 { let r = RECT { left: c.rc.left + s(10.0), top: c.rc.top + s(74.0), right: c.rc.right - s(10.0), bottom: c.rc.bottom }; text("Окно свёрнуто.\nНажми, чтобы открыть", r, 0xC4B9B2, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX); }
+        if c.thumb == 0 { let r = RECT { left: c.rc.left + s(10.0), top: c.rc.top + s(74.0), right: c.rc.right - s(10.0), bottom: c.rc.bottom }; text("Превью недоступно.\nНажми, чтобы открыть", r, 0xC4B9B2, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX); }
     }
     drop(d);
     let _ = BitBlt(dc, 0, 0, cl.right, cl.bottom, Some(mem), 0, 0, SRCCOPY);
