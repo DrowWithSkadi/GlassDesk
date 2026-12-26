@@ -191,12 +191,12 @@ fn reg_del(root: HKEY, key: &str, name: &str) {
     unsafe { let _ = RegDeleteKeyValueW(root, &HSTRING::from(key), &HSTRING::from(name)); }
 }
 
-pub fn set_wallpaper(path: &Path) {
+pub fn set_wallpaper(path: &Path) -> bool {
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "WallpaperStyle", "10");
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "TileWallpaper", "0");
     let p = wide(&path.to_string_lossy());
     unsafe {
-        let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p.as_ptr() as *mut c_void), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p.as_ptr() as *mut c_void), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE).is_ok()
     }
 }
 

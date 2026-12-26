@@ -152,7 +152,7 @@ View.wallpaper = () => {
   const w = GD.state.wallpaper || {};
   return `<h2>Обои</h2><div class="stage cur"><div class="w"></div><div class="btns"><button class="btn pri" data-act="wallFile">Выбрать картинку</button><button class="btn" data-act="wallSystem">Взять из Windows</button></div></div>
   <p class="note">Сейчас: ${w.mode === 'file' ? 'своя картинка' : 'обои Windows'}.</p>
-  <h3>Обои GlassDesk</h3><div class="walls">${(w.builtins || []).map((b) => `<button data-wall="${esc(b.path)}" style="background-image:url('${b.url}')" aria-label="${esc(b.name)}"></button>`).join('')}</div>
+<h3>Обои GlassDesk · 4K</h3><div id="walls" class="walls"></div><div class="row"><button id="prevWalls" class="btn">Назад</button><span class="g" id="wallInfo" aria-live="polite"></span><button id="nextWalls" class="btn">Ещё варианты</button></div>
   <h3>Если картинка в стекле не совпадает с обоями</h3><div class="box">${row('Выровнять обои', '<button class="btn" data-act="wallFit">Выровнять</button>', 'Поставит обои Windows в режим «Заполнение»')}</div>`;
 };
 
@@ -284,7 +284,7 @@ function bind(root) {
   on('[data-pack]', b => api.setConfig({iconPack:b.dataset.pack}));
   on('[data-icon]', b => chooseIcon(GD.cfg.dock.items[b.dataset.icon].id));
   on('[data-original]', b => api.setConfig({customIcons:{[GD.cfg.dock.items[b.dataset.original].id]:null}}));
-  on('[data-wall]', (b) => api.wallFile(b.dataset.wall));
+  Walls.bind(root);
   on('[data-act]', (b) => act(b.dataset.act));
   $$('[data-rm]', root).forEach((b) => b.onclick = (e) => { e.stopPropagation(); api.dockRemove(b.dataset.rm); });
   let from = null;

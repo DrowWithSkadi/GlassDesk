@@ -177,13 +177,11 @@ fn cfg_get(app: &AppHandle) -> Value { st(app).cfg.lock().unwrap().clone() }
 fn broadcast_cfg(app: &AppHandle) { let _ = app.emit("config", cfg_get(app)); }
 
 /* ---------------- Обои ---------------- */
-const BUILTINS: &[&str] = &["forest", "bokeh", "aurora", "sunset", "ocean", "graphite"];
 fn wall_state(app: &AppHandle) -> Value {
     let s = st(app);
     let url = s.wall.lock().unwrap().0.clone();
     let mode = s.cfg.lock().unwrap()["wallpaper"]["mode"].clone();
-    let builtins: Vec<Value> = BUILTINS.iter().map(|n| json!({ "name": n, "path": format!("builtin:{n}.jpg"), "url": format!("../assets/wallpapers/{n}.jpg") })).collect();
-    json!({ "url": url, "display": display_logical(app), "builtins": builtins, "mode": mode })
+    json!({ "url": url, "display": display_logical(app), "mode": mode })
 }
 fn refresh_wall(app: &AppHandle) {
     let s = st(app);
@@ -202,33 +200,42 @@ fn refresh_wall(app: &AppHandle) {
             url = format!("{}?v={}", asset_url(&dst), mt);
         }
     }
-    if url.is_empty() { url = "../assets/wallpapers/forest.jpg".into(); }
+    if url.is_empty() { url = "../assets/wallpapers/dusk.svg".into(); }
     let changed = { let mut w = s.wall.lock().unwrap(); if w.0 != url { w.0 = url; true } else { false } };
     if changed { let _ = app.emit("wallpaper", wall_state(app)); }
 }
-fn set_wall_bytes(app: &AppHandle, bytes: &[u8], ext: &str) {
+fn set_wall_bytes(app: &AppHandle, bytes: &[u8], ext: &str) -> Result<(), String> {
     let s = st(app);
     let dir = s.data.join("wall");
     let _ = std::fs::create_dir_all(&dir);
-    if let Ok(rd) = std::fs::read_dir(&dir) { for e in rd.flatten() { if e.file_name().to_string_lossy().starts_with("custom-") { let _ = std::fs::remove_file(e.path()); } } }
+    static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITE.lock().map_err(|_| "Wallpaper lock")?;
     let dst = dir.join(format!("custom-{}.{}", now_ms(), ext));
-    if std::fs::write(&dst, bytes).is_err() { return; }
-    { let mut c = s.cfg.lock().unwrap(); c["wallpaper"] = json!({ "mode": "file", "file": dst.to_string_lossy() }); }
+    std::fs::write(&dst, bytes).map_err(|e| e.to_string())?;
+    if !win::set_wallpaper(&dst) {
+        let _ = std::fs::remove_file(&dst);
+        return Err("Windows rejected wallpaper".into());
+    }
+    let previous = {
+        let mut c = s.cfg.lock().unwrap();
+        let old = c["wallpaper"]["file"].as_str().map(PathBuf::from);
+        c["wallpaper"] = json!({ "mode": "file", "file": dst.to_string_lossy() });
+        old
+    };
     save(&s);
-    win::set_wallpaper(&dst);
+    if let Some(old) = previous {
+        if old != dst && old.parent() == Some(dir.as_path()) && old.file_name().is_some_and(|n| n.to_string_lossy().starts_with("custom-")) {
+            let _ = std::fs::remove_file(old);
+        }
+    }
     refresh_wall(app);
     broadcast_cfg(app);
+    Ok(())
 }
 fn set_wall_path(app: &AppHandle, file: &str) {
-    if let Some(name) = file.strip_prefix("builtin:") {
-        let key = format!("assets/wallpapers/{name}");
-        let asset = app.asset_resolver().get(key.clone()).or_else(|| app.asset_resolver().get(format!("/{key}")));
-        if let Some(a) = asset { set_wall_bytes(app, &a.bytes, "jpg"); }
-        return;
-    }
     let p = PathBuf::from(file);
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "jpg".into());
-    if let Ok(b) = std::fs::read(&p) { set_wall_bytes(app, &b, &ext); }
+    if let Ok(b) = std::fs::read(&p) { let _ = set_wall_bytes(app, &b, &ext); }
 }
 
 /* ---------------- Окна ---------------- */
@@ -1029,6 +1036,14 @@ fn apps_context(app: AppHandle, window: WebviewWindow, id: String) {
 #[tauri::command]
 fn launch_app(app_v: Value) { launch_app_value(&app_v); }
 #[tauri::command]
+fn wall_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("JPEG required".into()) };
+    if bytes.len() > 16 * 1024 * 1024 || !bytes.starts_with(&[255,216,255]) || !bytes.ends_with(&[255,217]) {
+        return Err("Invalid JPEG".into());
+    }
+    set_wall_bytes(&app, bytes, "jpg")
+}
+#[tauri::command]
 fn wall_file(app: AppHandle, file: Option<String>) {
     match file {
         Some(f) => { std::thread::spawn(move || set_wall_path(&app, &f)); }
@@ -1772,7 +1787,7 @@ fn main() {
             get_state, config_set, widget_add, widget_update, widget_remove, widget_photo, photos_add, photos_clear,
             set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
-            apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_system, wall_fit, reset_all, uninstall,
+            apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_art, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
             dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
