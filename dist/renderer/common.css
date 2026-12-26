@@ -17,6 +17,14 @@
 :root.st-dark { --tintc: 18, 18, 22; }
 
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+.custom-pointer body { cursor: var(--pointer); }
+.custom-pointer :is(button, a, .it, .b, .pill, [role=button]) { cursor: var(--pointer) !important; }
+.pack { display:grid; place-items:center; width:100%; height:100%; border-radius:26%; box-shadow:inset 0 1px 2px #ffffff90,0 2px 6px #0003; }
+.pack.ice { background:linear-gradient(145deg,#f3ffff,#7cb9e3); }
+.pack.noir { background:linear-gradient(145deg,#485264,#0c101b); }
+.pack.pop { background:linear-gradient(145deg,#ffdf94,#ff89ac 54%,#9075fe); border-radius:50%; }
+.pack > :is(img,svg) { width:72% !important; height:72% !important; object-fit:contain; }
+.pack.noir > :is(img,svg) { filter:grayscale(1) contrast(1.15) !important; }
 body { font-family: var(--font); color: var(--fg); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; font-feature-settings: 'cv11', 'ss01', 'tnum'; }
 * { box-sizing: border-box; }
 button { font-family: inherit; }

@@ -124,9 +124,8 @@
     GD.interactive(dock, { tilt: false });
 
     let sig = '', hovered = false, hideT = null, showT = null, smart = false, over = false, libOn = false, run = {}, drag = null, opened = [], start = false, hold = false, pvT = 0, pvOn = false;
-    const sigOf = (pinned) => { const d = GD.cfg.dock; return JSON.stringify([pinned, d.showTrash, d.size, Math.max(1, d.magnify), opened]); };
+    const sigOf = (pinned) => { const d = GD.cfg.dock; return JSON.stringify([pinned, GD.cfg.iconPack, GD.cfg.customIcons, d.showTrash, d.size, Math.max(1, d.magnify), opened]); };
 
-    const iconHtml = (it) => it.icon ? `<img src="${GD.esc(it.icon)}" draggable="false">` : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
 
     function render() {
       const d = GD.cfg.dock, F = Math.max(1, d.magnify);
@@ -141,7 +140,7 @@
       itemsEl.innerHTML = '';
       L.seps = [0, 1].map(() => { const n = document.createElement('div'); n.className = 'sep'; n.style.bottom = '4px'; itemsEl.appendChild(n); return n; });
       L.its = list.map((o) => {
-        const n = document.createElement('div'); n.className = 'it' + (!first && !old.has(o.id) ? ' new' : ''); n.dataset.id = o.id; n.innerHTML = `<div class="ic">${iconHtml(o.it)}</div>`;
+        const n = document.createElement('div'); n.className = 'it' + (!first && !old.has(o.id) ? ' new' : ''); n.dataset.id = o.id; n.innerHTML = `<div class="ic">${GD.dockIcon(o.it)}</div>`;
         const dot = document.createElement('div'); dot.className = 'dot'; dot.style.bottom = '-8px';
         itemsEl.append(n, dot);
         const p = old.get(o.id);

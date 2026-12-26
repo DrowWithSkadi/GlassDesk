@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ln = Icons.line, esc = GD.esc;
 
-const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['effects', 'Эффекты', 'stars'], ['system', 'Система', 'system']];
+const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['effects', 'Эффекты', 'stars'], ['packs', 'Иконки', 'packs'], ['pointer', 'Курсоры', 'pointer'], ['system', 'Система', 'system']];
 const ALIAS = { welcome: 'home', about: 'system' };
 const WDESC = {
   clock: 'Крупное время и дата', analog: 'Циферблат с плавной стрелкой', calendar: 'Месяц, планы и расписание по ссылке', weather: 'Сейчас, по часам и на неделю',
@@ -34,7 +34,7 @@ const seg = (attr, val, opts) => `<div class="seg" ${attr}>${opts.map(([v, l]) =
 const row = (t, ctl, note) => `<div class="row" data-t="${esc(t)}"><div class="g">${t}${note ? `<small>${note}</small>` : ''}</div>${ctl}</div>`;
 const more = (t, body) => `<details class="box"><summary>${t}${ln('chev', 16)}</summary><div class="in">${body}</div></details>`;
 const keys = (...k) => `<span>${k.map((x) => `<kbd>${x}</kbd>`).join(' ')}</span>`;
-const iconOf = (it) => it.icon ? `<img src="${esc(it.icon)}" draggable="false" alt="">` : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
+const iconOf = (it) => GD.dockIcon(it);
 
 const View = {};
 
@@ -125,6 +125,29 @@ View.glass = () => `<h2>Стекло и цвет</h2>
     ${row('Зернистость', range('glass.noise', 0, 100, 1, 'pct'))}`)}`;
 
 /* ---------- Обои ---------- */
+View.pointer = () => `<h2>Курсоры</h2><p class="note">В окнах GlassDesk. Для текста и изменения размеров остаются системные указатели.</p>
+  <div class="box">${[['system','Windows'],['frost','Лёд'],['plum','Слива'],['lime','Лайм']].map(([key,title]) =>
+    row(title, `<button class="btn" data-pointer="${key}">${key === 'system' ? '' : '<img height="26" src="' + GD.pointerURL(key) + '">'} ${get('pointerPack') === key ? 'Выбран' : 'Применить'}</button>`)).join('')}</div>`;
+View.packs = () => `<h2>Иконки</h2><div class="box">${[['original','Оригиналы'],['ice','Лёд'],['noir','Графит'],['pop','Конфетти']].map(([key,title]) =>
+    row(title, `<div style="display:flex;gap:8px">${['settings','trash'].map(builtin => '<div class="im" style="width:36px;height:36px">' + GD.dockIcon({builtin},key) + '</div>').join('')}<button class="btn" data-pack="${key}">${get('iconPack') === key ? 'Выбран' : 'Применить'}</button></div>`)).join('')}</div>
+  <h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
+    `<div style="display:flex;gap:8px"><div class="im" style="width:36px;height:36px">${GD.dockIcon(it)}</div><button class="btn" data-icon="${i}">Выбрать</button>${GD.cfg.customIcons?.[it.id] ? '<button class="btn" data-original="'+i+'">Сбросить</button>' : ''}</div>`)).join('')}</div><p class="note" id="iconError"></p>`;
+function chooseIcon(id) {
+  const file = document.createElement('input');
+  file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp,image/x-icon';
+  file.onchange = async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      if (f.size > 8388608) throw Error();
+      const img = await createImageBitmap(f, {resizeWidth:128});
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const scale = 128 / Math.max(img.width,img.height), w = img.width*scale, h = img.height*scale;
+      c.getContext('2d').drawImage(img,(128-w)/2,(128-h)/2,w,h); img.close();
+      await api.setConfig({customIcons:{[id]:c.toDataURL('image/png')}});
+    } catch { const error = $('#iconError'); if (error) error.textContent = 'Не удалось прочитать файл. Выбери PNG, JPEG или WebP до 8 МБ.'; }
+  };
+  file.click();
+}
 View.wallpaper = () => {
   const w = GD.state.wallpaper || {};
   return `<h2>Обои</h2><div class="stage cur"><div class="w"></div><div class="btns"><button class="btn pri" data-act="wallFile">Выбрать картинку</button><button class="btn" data-act="wallSystem">Взять из Windows</button></div></div>
@@ -221,7 +244,7 @@ function go(s, find) {
   }
 }
 // страница перерисовывается, только если поменялся состав (виджеты, программы, обои), а не от каждого ползунка
-const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
+const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
   const main = $('#main'), open = !!$('details[open]', main);
@@ -257,6 +280,10 @@ function bind(root) {
   on('[data-preset]', async (b) => { const p = { ...GD.state.presets[b.dataset.preset], preset: b.dataset.preset }; delete p.name; Object.assign(GD.cfg.glass, p); GD.applyVars(); render(); await api.setConfig({ glass: p }); });
   on('[data-acc]', (b) => { setK('look.accent', b.dataset.acc); $$('[data-acc]', root).forEach((x) => x.classList.toggle('on', x === b)); });
   on('[data-mode]', (b) => { setK('dock.mode', b.dataset.mode); $$('[data-mode]', root).forEach((x) => x.classList.toggle('on', x === b)); });
+  on('[data-pointer]', b => api.setConfig({pointerPack:b.dataset.pointer}));
+  on('[data-pack]', b => api.setConfig({iconPack:b.dataset.pack}));
+  on('[data-icon]', b => chooseIcon(GD.cfg.dock.items[b.dataset.icon].id));
+  on('[data-original]', b => api.setConfig({customIcons:{[GD.cfg.dock.items[b.dataset.original].id]:null}}));
   on('[data-wall]', (b) => api.wallFile(b.dataset.wall));
   on('[data-act]', (b) => act(b.dataset.act));
   $$('[data-rm]', root).forEach((b) => b.onclick = (e) => { e.stopPropagation(); api.dockRemove(b.dataset.rm); });

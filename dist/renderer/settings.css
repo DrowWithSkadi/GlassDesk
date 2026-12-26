@@ -32,7 +32,7 @@ kbd { font: 600 11.5px var(--font); color: var(--fg2); padding: 3px 7px; border-
 .tb-btns .x:hover { background: #c42b1c; }
 
 .layout { position: fixed; inset: 48px 0 0 0; display: flex; }
-.side { width: var(--side); flex: none; display: flex; flex-direction: column; padding: 8px 12px 16px; transition: width .35s var(--ease); }
+.side { overflow-y:auto; overflow-x:hidden; width: var(--side); flex: none; display: flex; flex-direction: column; padding: 8px 12px 16px; transition: width .35s var(--ease); }
 .mini .side { width: 64px; }
 nav { position: relative; display: flex; flex-direction: column; gap: 2px; }
 nav a { height: 40px; display: flex; align-items: center; gap: 13px; padding: 0 11px; border-radius: 10px; color: var(--fg2); font-weight: 500; cursor: default; white-space: nowrap; overflow: hidden; transition: color .2s, background .2s; }
@@ -175,10 +175,11 @@ summary:hover { color: var(--fg); }
 .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 6px; padding: 10px; }
 .ap { position: relative; padding: 12px 6px 9px; border-radius: 12px; border: 0; background: transparent; color: var(--fg2); font: 500 12px/1.3 var(--font); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: grab; transition: background .2s, opacity .2s; }
 .ap:hover { background: var(--s2); color: var(--fg); } .ap.drag { opacity: .3; } .ap.over { box-shadow: inset 3px 0 0 var(--accent); }
-.ap .im { width: 44px; height: 44px; } .ap .im > * { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.ap .im { width: 44px; height: 44px; } .row .im > *, .ap .im > * { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .ap span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ap .rm { position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 11px; border: 0; padding: 0; background: rgba(30, 36, 45, .95); color: var(--fg); display: grid; place-items: center; opacity: 0; }
 .ap:hover .rm, .ap .rm:focus-visible { opacity: 1; } .ap .rm:hover { background: #a8443d; }
+.im > .pack, .ap .im > .pack, .bar2 i > .pack, .md i > .pack { display:grid; }
 .ap.add { cursor: pointer; } .ap.add .im { border-radius: 11px; border: 1.5px dashed rgba(255, 255, 255, .28); display: grid; place-items: center; } .ap.add .im > * { width: 20px; height: 20px; }
 
 /* эффекты */

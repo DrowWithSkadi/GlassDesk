@@ -128,6 +128,8 @@ const Icons = (() => {
     wallpaper: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.6" cy="9.8" r="1.5"/><path d="m4 17 5-4.6 3.6 3.2 3-2.6 4.9 4"/>',
     dock: '<rect x="3" y="13" width="18" height="6.5" rx="2.4"/><path d="M7 16.2h.01M12 16.2h.01M17 16.2h.01" stroke-width="2.4"/><path d="M12 4.5v5M9.8 7.4 12 9.5l2.2-2.1"/>',
     snow: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/><path d="m9.7 4.6 2.3 2 2.3-2M9.7 19.4l2.3-2 2.3 2M4.6 11l2.9-1L6.9 7M17.1 17l-.6-3 2.9-1M4.6 13l2.9 1-.6 3M17.1 7l-.6 3 2.9 1"/>',
+    pointer: '<path d="M4 3l4 17 4-7 8-3z"/>',
+    packs: '<rect x="3" y="3" width="7" height="7" rx="2"/><circle cx="17.5" cy="6.5" r="3.5"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M6.5 13l4 7h-8z"/>',
     system: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/>',
     search: '<circle cx="10.8" cy="10.8" r="6"/><path d="m15.4 15.4 4.4 4.4"/>',
     sidebar: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9.5 5v14"/>',

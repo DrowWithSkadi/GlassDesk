@@ -25,10 +25,31 @@ GD.init = async function () {
 /* Один цвет на всю программу: виджеты, панель, настройки */
 GD.ACCENTS = { ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
 
+GD.pointers = {
+  frost: ['#e1faff','#166078','M3 2L8 27L13 18L24 15Z'],
+  plum: ['#422e65','#ffe0ff','M3 2L4 25L10 19L15 29L20 26L15 17L25 16Z'],
+  lime: ['#d4ff66','#183b36','M3 2L9 26L13 15L25 12Z']
+};
+GD.pointerURL = (name) => {
+  const p = GD.pointers[name];
+  if (!p) return '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path d="${p[2]}" fill="${p[0]}" stroke="${p[1]}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+};
+GD.dockIcon = (it, pack = GD.cfg.iconPack) => {
+  const custom = GD.cfg.customIcons?.[it.id];
+  if (custom) return '<img draggable="false" alt="" src="' + GD.esc(custom) + '">';
+  const original = it.icon ? '<img draggable="false" alt="" src="' + GD.esc(it.icon) + '">' : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
+  if (!['ice','noir','pop'].includes(pack)) return original;
+  return '<span class="pack ' + pack + '">' + original + '</span>';
+};
 GD.applyVars = function () {
   const g = GD.cfg.glass, r = document.documentElement;
   r.style.setProperty('--widget-opacity', (GD.cfg.widgetOpacity ?? 100) / 100);
   r.style.setProperty('--dock-opacity', (GD.cfg.dockOpacity ?? 100) / 100);
+  const pointer = GD.pointerURL(GD.cfg.pointerPack);
+  r.style.setProperty('--pointer', pointer ? 'url("' + pointer + '") 3 2, default' : 'default');
+  r.classList.toggle('custom-pointer', !!pointer);
   const st = g.style || 'clear';
   r.classList.remove('st-clear', 'st-light', 'st-dark');
   r.classList.add('st-' + st);
