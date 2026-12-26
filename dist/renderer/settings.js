@@ -110,6 +110,8 @@ View.glass = () => `<h2>Стекло и цвет</h2>
   <h3>Готовые виды</h3><div class="picks">${Object.entries(GD.state.presets).map(([k, p]) => `<button class="pick ${GD.cfg.glass.preset === k ? 'on' : ''}" data-preset="${k}">${glassThumb(p)}<b>${esc(p.name)}</b></button>`).join('')}</div>
   <h3>Цвет акцента</h3><div class="box">${row('Акцент', `<div class="acc">${Object.entries(GD.ACCENTS).map(([k, [n, c]]) => `<button data-acc="${k}" style="--c:${c}" title="${n}" aria-label="${n}" class="${((GD.cfg.look || {}).accent || 'ice') === k ? 'on' : ''}"></button>`).join('')}</div>`, 'Один цвет на виджеты, панель и настройки')}</div>
   <h3>Настроить под себя</h3><div class="box">
+    ${row('Непрозрачность фона виджетов', range('widgetOpacity', 0, 100, 1, 'pct'))}
+    ${row('Непрозрачность фона дока', range('dockOpacity', 0, 100, 1, 'pct'))}
     ${row('Затемнение', range('glass.shade', 0, 50, 1, 'pct'), 'На светлых обоях стекло само темнеет ещё немного, чтобы текст читался')}
     ${row('Размытие', range('glass.blur', 0, 40, 1, 'px'))}
     ${row('Скругление углов', range('glass.radius', 8, 44, 1, 'px'))}
@@ -142,6 +144,7 @@ View.dock = () => {
     ${row('Показывать панель', sw('dock.enabled', 'Показывать панель'))}
     ${row('Размер значков', range('dock.size', 36, 84, 1, 'px'))}
     ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
+    ${row('Сворачивание в значок', sw('dockAnimation', 'Сворачивание в значок'), 'При нажатии на активную программу в доке. Учитывает системное ограничение анимации')}
     ${row('Картинки окон при наведении', sw('dockPreview', 'Картинки окон при наведении'), 'Наведи на открытую программу, и над панелью появится её окно')}
     ${row('Корзина', sw('dock.showTrash', 'Корзина'))}
     ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'Вернётся сама, когда выключишь это или закроешь GlassDesk')}</div>

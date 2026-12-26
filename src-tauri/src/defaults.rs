@@ -125,7 +125,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
                      "rain": false, "rainAmount": 50, "fog": false, "fogAmount": 45, "stars": false, "starsAmount": 50, "shooting": false, "shootingAmount": 50,
                      "aurora": false, "auroraAmount": 55, "rays": false, "raysAmount": 50, "dust": false, "dustAmount": 50 },
         "look": { "accent": "ice" },
-        "dockPreview": true,
+        "dockAnimation": true, "dockPreview": true, "widgetOpacity": 100, "dockOpacity": 100,
         "bar": { "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false },
         "system": { "hideTaskbar": false, "autostart": true, "autoUpdate": true, "updateRepo": "DrowWithSkadi/GlassDesk" },
         "weather": { "city": "Йыхви", "name": "Йыхви", "lat": 59.3592, "lon": 27.4211 }

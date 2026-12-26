@@ -22,6 +22,8 @@ body { font-family: var(--font); color: var(--fg); -webkit-font-smoothing: antia
 button { font-family: inherit; }
 
 /* ---------- Жидкое стекло ---------- */
+.card.glass > :is(.g-lens,.g-tint,.g-shine) { opacity: var(--widget-opacity,1); }
+#dock.glass > :is(.g-lens,.g-tint,.g-shine) { opacity: var(--dock-opacity,1); }
 .glass { position: relative; border-radius: var(--radius); isolation: isolate; }
 .g-lens { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; z-index: -3; }
 .g-filt { position: absolute; inset: 0; }

@@ -27,6 +27,8 @@ GD.ACCENTS = { ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255
 
 GD.applyVars = function () {
   const g = GD.cfg.glass, r = document.documentElement;
+  r.style.setProperty('--widget-opacity', (GD.cfg.widgetOpacity ?? 100) / 100);
+  r.style.setProperty('--dock-opacity', (GD.cfg.dockOpacity ?? 100) / 100);
   const st = g.style || 'clear';
   r.classList.remove('st-clear', 'st-light', 'st-dark');
   r.classList.add('st-' + st);

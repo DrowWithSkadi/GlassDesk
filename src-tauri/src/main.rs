@@ -879,12 +879,26 @@ fn media_ctl(app: AppHandle, action: String) { if let Some(tx) = st(&app).media_
 #[tauri::command]
 fn set_hit_rects(app: AppHandle, window: WebviewWindow, rects: Vec<Rect>) { st(&app).hits.lock().unwrap().insert(window.label().to_string(), rects); }
 #[tauri::command]
-async fn dock_launch(app: AppHandle, id: String) {
+async fn dock_launch(app: AppHandle, id: String, target: Option<(f64, f64)>) {
     let s = st(&app);
     preview_off(&app);
     // программа уже открыта — показываем её окно (или сворачиваем, если оно и так впереди), а не запускаем вторую
     let open = s.run.lock().unwrap().get(&id).cloned();
-    if let Some(h) = open.filter(|h| *h != 0) { let front = *s.last_fg.lock().unwrap() == h; win::toggle_window(h, front); return; }
+    if let Some(h) = open.filter(|h| *h != 0) {
+        let front = *s.last_fg.lock().unwrap() == h;
+        if front && s.cfg.lock().unwrap()["dockAnimation"].as_bool().unwrap_or(true) {
+            let geo = s.geo.lock().unwrap().get("dock").cloned();
+            if let (Some((wx, wy, scale)), Some((x, y))) = (geo, target) {
+                let dest = (wx + (x * scale).round() as i32, wy + (y * scale).round() as i32);
+                std::thread::spawn(move || {
+                    if !preview::minimize(h, dest) { win::toggle_window(h, true); }
+                });
+                return;
+            }
+        }
+        win::toggle_window(h, front);
+        return;
+    }
     let it = { let c = s.cfg.lock().unwrap(); c["dock"]["items"].as_array().and_then(|a| a.iter().find(|x| x["id"] == json!(id)).cloned()) };
     if let Some(it) = it { launch_item(&app, &it); } else if id == "trash" { launch_item(&app, &json!({ "builtin": "trash" })); }
 }

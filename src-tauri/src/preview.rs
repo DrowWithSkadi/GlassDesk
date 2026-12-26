@@ -12,6 +12,52 @@ use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Mirror the source in a temporary non-activating popup. Never move or resize
+/// the user's real window. The caller handles minimization if setup fails.
+pub fn minimize(raw: isize, target: (i32, i32)) -> bool {
+    unsafe {
+        let src = HWND(raw as *mut c_void);
+        let mut r = RECT::default();
+        if IsIconic(src).as_bool() || GetWindowRect(src, &mut r).is_err() { return false; }
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if w < 40 || h < 40 { return false; }
+        let Ok(host) = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+            w!("STATIC"), w!(""), WS_POPUP, r.left, r.top, w, h,
+            None, None, None, None,
+        ) else { return false };
+        let mut started = false;
+        if let Ok(thumb) = DwmRegisterThumbnail(host, src) {
+            let start = std::time::Instant::now();
+            loop {
+                let t = (start.elapsed().as_secs_f64() / 0.30).min(1.0);
+                let u = t * t * (3.0 - 2.0 * t);
+                let width = (w as f64 * (1.0 - 0.98 * u.sqrt())).max(2.0) as i32;
+                let height = (h as f64 * (1.0 - 0.98 * u)).max(2.0) as i32;
+                let mix = |a: i32, b: i32| (a as f64 + (b - a) as f64 * u).round() as i32;
+                let x = mix(r.left + w / 2, target.0) - width / 2;
+                let y = mix(r.top + h / 2, target.1) - height / 2;
+                let props = DWM_THUMBNAIL_PROPERTIES {
+                    dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE,
+                    rcDestination: RECT { left: 0, top: 0, right: width, bottom: height },
+                    fVisible: true.into(), ..Default::default()
+                };
+                if DwmUpdateThumbnailProperties(thumb, &props).is_err() ||
+                    SetWindowPos(host, Some(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW).is_err() { break; }
+                if !started {
+                    started = ShowWindowAsync(src, SW_MINIMIZE).as_bool();
+                    if !started { break; }
+                }
+                if t >= 1.0 || DwmFlush().is_err() { break; }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let _ = DwmUnregisterThumbnail(thumb);
+        }
+        let _ = DestroyWindow(host);
+        started
+    }
+}
+
 pub enum Ev { Open(isize), Close(isize) }
 struct Req { items: Vec<(isize, String)>, cx: i32, bottom: i32, scale: f64, left: i32, right: i32 }
 struct Card { h: isize, title: String, thumb: isize, rc: RECT, x: RECT }

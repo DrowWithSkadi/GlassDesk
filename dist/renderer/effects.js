@@ -97,7 +97,7 @@ const FX = (() => {
       p.seen = false; p.age += dt;
       const h = p.h, n = p.nb;
       if (p.age - (p.sm ?? (p.sm = p.age - p.seed * 0.5)) >= 6) { p.sm = p.age; for (let k = 0; k < n; k++) h[k] = h[k] * 0.96 + ((h[k - 1] ?? h[k]) + (h[k + 1] ?? h[k])) * 0.02; p.dirty = true; }
-      if (!p.cv || p === next || (p.dirty && id === mine && now - (p.at || 0) > 60)) { p.dirty = false; p.at = now; renderPile(p); }
+      if (!p.cv || p === next || (p.dirty && (id === mine || now - p.brushed < 150) && now - (p.at || 0) > 60)) { p.dirty = false; p.at = now; renderPile(p); }
       p.a = Math.min(1, p.a + 0.05 * dt);
       if (p.empty) continue;
       ctx.globalAlpha = p.a;
@@ -106,7 +106,39 @@ const FX = (() => {
     }
   }
   // снежинка нарисована один раз, дальше только копируется
-  let dot = null;
+  let dot = null, roll = null;
+  function brushSnow(piles, m, now) {
+    if (roll && now - roll.at > 850) roll = null;
+    if (SM.drag || now - m.mt > 100 || m.mt === m.brushed) return;
+    m.brushed = m.mt;
+    for (const p of piles) {
+      if (m.x < p.r.x || m.x > p.r.x + p.r.w || Math.abs(m.y - surf(p, m.x)) > 19) continue;
+      const k = binOf(p, m.x);
+      if (!roll || roll.p !== p || Math.abs(roll.x - m.x) > 90)
+        roll = { p, x: m.x, mass: 0, angle: 0, at: now };
+      const prev = binOf(p, roll.x);
+      for (let j = Math.max(0, Math.min(k, prev)-2); j <= Math.min(p.nb-1, Math.max(k, prev)+2); j++) {
+        roll.mass = Math.min(484, roll.mass + p.h[j] * 1.25);
+        p.h[j] = 0;
+      }
+      roll.angle += (m.x - roll.x) / Math.max(4, Math.sqrt(roll.mass));
+      roll.x = m.x; roll.at = now;
+      p.dirty = true; p.brushed = now;
+      break;
+    }
+  }
+  function drawRoll(now) {
+    if (!roll || !roll.mass) return;
+    const r = Math.sqrt(roll.mass);
+    ctx.save();
+    ctx.globalAlpha = clamp((850 - now + roll.at) / 300, 0, 1);
+    ctx.translate(roll.x, surf(roll.p, roll.x) - r);
+    const g = ctx.createRadialGradient(-r*.35,-r*.45,0,0,0,r);
+    g.addColorStop(0,'white'); g.addColorStop(.72,'#eef7ff'); g.addColorStop(1,'#a1bddb');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill();
+    ctx.rotate(roll.angle); ctx.fillStyle = '#acc9de';
+    ctx.beginPath(); ctx.arc(r*.56,0,r*.11,0,Math.PI*2); ctx.fill(); ctx.restore();
+  }
   function drawSnow(dt) {
     if (!dot) { dot = document.createElement('canvas'); dot.width = dot.height = 12; const x = dot.getContext('2d'); x.fillStyle = '#fff'; x.arc(6, 6, 5.8, 0, 6.283); x.fill(); }
     const target = Math.round(amt('snow', 45) * W * H / 9000);
@@ -115,10 +147,20 @@ const FX = (() => {
     const settle = cfg.snowSettle !== false;
     const rects = settle ? getRects() : [];
     const piles = rects.map(pileFor);
+    const now = performance.now(), m = SM.mouse, gust = Math.max(0, 1 - (now - m.mt) / 280);
+    if (settle) brushSnow(piles, m, now); else roll = null;
     ctx.fillStyle = '#fff';
     for (const f of st.snow) {
       const py = f.y;
       f.y += f.s * 1.7 * dt; f.w += 0.025 * dt; f.x += Math.sin(f.w) * 0.5 * dt;
+      if (gust && Math.abs(f.x - m.x) < 105 && Math.abs(f.y - m.y) < 105) {
+        const dx = f.x - m.x, dy = f.y - m.y;
+        const force = Math.max(0, 1 - (dx*dx + dy*dy) / 11025) * gust * dt;
+        f.x += (dx*.024 - dy*.09 + clamp(m.vx,-50,50)*.07) * force;
+        f.y += (dy*.024 + dx*.09 - 1.6) * force;
+      }
+      if (f.x < -5) f.x += W + 10;
+      if (f.x > W + 5) f.x -= W + 10;
       if (settle && f.r > 1.2) {
         for (const p of piles) {
           const r = p.r;
@@ -134,7 +176,7 @@ const FX = (() => {
       ctx.drawImage(dot, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
     }
     ctx.globalAlpha = 1;
-    if (settle) drawPiles(dt);
+    if (settle) { drawPiles(dt); drawRoll(now); }
     if (settle && cfg.snowman !== false) drawSnowman(dt, performance.now());
     else if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); }
   }
