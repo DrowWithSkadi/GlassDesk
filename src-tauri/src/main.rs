@@ -3,6 +3,8 @@
 
 mod apps;
 mod audio;
+mod mixer;
+mod activity;
 mod sys;
 mod bar;
 mod net;
@@ -62,7 +64,6 @@ struct St {
     last_sys: Mutex<Value>,
     bar_vis: AtomicBool,
     covered: AtomicBool,
-    peek: Mutex<Option<Instant>>,
     bar_open: AtomicBool,
     bar_seq: Mutex<f64>,
     alarm: Mutex<Option<String>>,
@@ -361,7 +362,6 @@ fn restore_taskbar(app: &AppHandle) {
 fn keep_taskbar(app: &AppHandle, shell: bool) {
     let s = st(app);
     if !s.taskbar_hidden.load(SeqCst) || shell { return; }
-    { let mut p = s.peek.lock().unwrap(); if p.map(|t| t.elapsed() > Duration::from_secs(12)).unwrap_or(false) { *p = None; } if p.is_some() { return; } }
     if win::taskbar_visible() { win::taskbar(false); }
 }
 /// Разовая поправка места под окна (после версии 2.6.0 сверху могла остаться пустая полоса). Только один раз при запуске:
@@ -455,15 +455,6 @@ fn sys_do(app: AppHandle, action: String) {
         }
         "alarm" => { let _ = app.emit_to("desktop", "alarm:stop", ()); }
         "start" => sys::win_key(None),
-        "tray" => {
-            *s.peek.lock().unwrap() = Some(Instant::now());
-            win::taskbar(true);
-            std::thread::spawn(|| {
-                win::com_init();
-                std::thread::sleep(Duration::from_millis(180));
-                if !win::expand_tray().unwrap_or(false) { sys::win_key(Some(0x42)); }
-            });
-        }
         "manager" => { win::shell_open("taskmgr.exe"); }
         "clipboard" => sys::win_key(Some(0x56)),
         "run" => sys::win_key(Some(0x52)),
@@ -483,7 +474,6 @@ fn sys_do(app: AppHandle, action: String) {
         "loc" => { win::shell_open("ms-settings:privacy-location"); }
         "bt" => { win::shell_open("ms-settings:bluetooth"); }
         "power" => { win::shell_open("ms-settings:batterysaver"); }
-        "peek" => { *s.peek.lock().unwrap() = Some(Instant::now()); win::taskbar(true); }
         _ => { if let Some(tx) = s.sys_tx.lock().unwrap().as_ref() { let _ = tx.send(action); } }
     }
 }
@@ -1352,12 +1342,14 @@ fn start_threads(app: &AppHandle) {
         if let (Some((_, wy, sc)), Some(w)) = (geo, a.get_webview_window("bar")) {
             let h = hwnd_of(&w);
             let ring = s.alarm.lock().unwrap().is_some();
+            let full = !ring && (s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst));
+            let pinned = !full && s.cfg.lock().unwrap()["bar"]["mode"] == "always";
             let acts = bar.step(bar::In {
                 y: (cy - wy) as f64 / sc,
                 inside: s.inside.lock().unwrap().get("bar").cloned().unwrap_or(false),
                 down: sys::mouse_down(),
-                full: !ring && (s.fg.lock().unwrap().as_str() == "full" || s.library.load(SeqCst)),
-                force: ring,
+                full,
+                force: ring || pinned,
                 open: s.bar_open.load(SeqCst),
                 real: h.map(win::is_visible).unwrap_or(false),
             });
@@ -1838,7 +1830,7 @@ fn main() {
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
                 fg: Mutex::new("none".into()), media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
                 back: Mutex::new(Back::default()), run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
-                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false), bar_seq: Mutex::new(0.0), alarm: Mutex::new(None), wins: Mutex::new(HashMap::new()), pv_want: AtomicBool::new(false), bar_key: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
+                opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), bar_open: AtomicBool::new(false), bar_seq: Mutex::new(0.0), alarm: Mutex::new(None), wins: Mutex::new(HashMap::new()), pv_want: AtomicBool::new(false), bar_key: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
             });
             app.manage(state.clone());
             if state.cfg.lock().unwrap()["globalPointer"].as_bool() == Some(true) {
@@ -1882,7 +1874,7 @@ fn main() {
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, pointer_set, wall_file, wall_catalog, themes::theme_set, wall_art, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
-            dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
+            dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, mixer::mixer, activity::activity, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
         .expect("GlassDesk: не удалось запуститься")

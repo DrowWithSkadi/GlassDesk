@@ -37,6 +37,8 @@
     wifiList: (scan) => inv('wifi_list', { scan }), wifiConnect: (ssid, pass) => inv('wifi_connect', { ssid, pass }), wifiOff: () => inv('wifi_off'),
     btList: () => inv('bt_list'), btConnect: (id, on) => inv('bt_connect', { id, on }), btScan: (on) => inv('bt_scan', { on }), btPair: (id) => inv('bt_pair', { id }), btAnswer: (v) => inv('bt_answer', { v }),
     sysState: () => inv('sys_state'),
+    mixer: (change={}) => inv('mixer',{change}),
+    activity: (action=null) => inv('activity',{action}),
     sysDo: (a) => inv('sys_do', { action: a }),
     dockMove: (id, to) => inv('dock_move', { id, to }),
     wallCatalog: (topic,page) => inv('wall_catalog',{topic,page}),

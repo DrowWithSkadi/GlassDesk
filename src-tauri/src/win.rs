@@ -115,29 +115,6 @@ pub fn work_area() -> (i32, i32, i32, i32) {
     (r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
 
-// Use Explorer's own overflow control. Win+B is the fallback on other shell layouts.
-pub fn expand_tray() -> windows::core::Result<bool> {
-    use windows::Win32::UI::Accessibility::*;
-    let Some(hwnd) = tray() else { return Ok(false) };
-    unsafe {
-        let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
-        let taskbar = ui.ElementFromHandle(hwnd)?;
-        let nodes = taskbar.FindAll(TreeScope_Descendants, &ui.CreateTrueCondition()?)?;
-        for i in 0..nodes.Length()? {
-            let Ok(node) = nodes.GetElement(i) else { continue };
-            let class = node.CurrentClassName().unwrap_or_default().to_string();
-            let name = node.CurrentName().unwrap_or_default().to_string().to_lowercase();
-            if class.ends_with("ChevronIcon") || name.contains("show hidden icons")
-                || name.contains("показать скрытые значки") || name.contains("отображать скрытые значки")
-                || name.contains("kuva peidetud ikoonid") {
-                if let Ok(invoke) = node.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
-                    if invoke.Invoke().is_ok() { return Ok(true); }
-                }
-            }
-        }
-        Ok(false)
-    }
-}
 fn tray() -> Option<HWND> { unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() } }
 pub fn taskbar_visible() -> bool { tray().map(|t| unsafe { IsWindowVisible(t).as_bool() }).unwrap_or(false) }
 /// Нижняя граница для окон, когда панель задач на месте (если она сама прячется — весь экран)
