@@ -23,7 +23,7 @@ GD.init = async function () {
 };
 
 /* Один цвет на всю программу: виджеты, панель, настройки */
-GD.ACCENTS = { ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
+GD.ACCENTS = { sage: ['Шалфей', '197, 211, 172'], ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
 
 GD.actions = {
   search:['Поиск Windows','search'], tasks:['Все окна','widgets'],lib:['Приложения','packs'],
@@ -75,17 +75,22 @@ const dockArt = {
   ai:['M16 2Q17 15 30 16Q17 17 16 30Q15 17 2 16Q15 15 16 2Z','M23 5H29M26 2V8','#f4bdff'],
   music:['M11 7L27 4V22A5 4 0 1 1 24 18V10L14 12V25A5 4 0 1 1 11 21Z','','#ff858f']
 };
+GD.sprite = (pack,i) => {
+  const metal=pack==='graphite', d=metal?964:954;
+  const x=(metal?[22,325,634,942]:[16,322,628,937])[i%4];
+  const y=(metal?[35,337,643,940]:[29,332,629,927])[Math.floor(i/4)];
+  return '<span class="crystal-icon '+pack+'" style="background-position:'+x/d*100+'% '+y/d*100+'%"></span>';
+};
 GD.art = (it,pack) => {
   const match=Object.keys(dockArt).find(k=>k===it.builtin) ||
     [['telegram','telegram'],['discord','discord'],['steam','steam'],['spotify','spotify'],['code|studio','code'],['chrome|edge|firefox|opera|браузер','browser'],['chatgpt|claude|copilot|gemini','ai'],['music|музык','music']].find(([pattern])=>new RegExp(pattern,'i').test(it.name||''))?.[1];
-  if (!match) return null;
-  if (pack==='crystal') {
-    const cells=['library','files','wsettings','settings','trash','browser','telegram','steam','discord','spotify','code','ai','music'];
-    const index=cells.indexOf(match);
-    if(index<0)return null;
-    const x=[16,322,628,937][index%4], y=[29,332,629,927][Math.floor(index/4)];
-    return '<span class="crystal-icon" style="background-position:'+x/954*100+'% '+y/954*100+'%"></span>';
+  if (pack==='graphite'||pack==='crystal') {
+    const extra = [['clock','clock|часы'],['camera','camera|камера'],['heart','favorites|избранное']]
+      .find(([id,re])=>it.builtin===id || new RegExp(re,'i').test(it.name||''))?.[0];
+    const index=['library','files','wsettings','settings','trash','browser','telegram','steam','discord','spotify','code','ai','music','clock','camera','heart'].indexOf(match||extra);
+    return index<0 ? null : GD.sprite(pack,index);
   }
+  if (!match) return null;
   const [outline,cut,color]=dockArt[match];
   const wire=pack==='ice', paper=pack==='pop';
   const ink=wire?'#ecfaff':paper?color:'#f9f8ee';
@@ -99,7 +104,7 @@ GD.dockIcon = (it, pack = GD.cfg.iconPack) => {
   const custom = GD.cfg.customIcons?.[it.id];
   if (custom) return '<img draggable="false" alt="" src="' + GD.esc(custom) + '">';
   const original = it.icon ? '<img draggable="false" alt="" src="' + GD.esc(it.icon) + '">' : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
-  if (!['crystal','ice','noir','pop'].includes(pack)) return original;
+  if (!['graphite','crystal','ice','noir','pop'].includes(pack)) return original;
   return GD.art(it,pack) || original;
 };
 GD.applyVars = function () {

@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ln = Icons.line, esc = GD.esc;
 
-const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['topbar','Верхняя панель','bar'], ['effects', 'Эффекты', 'stars'], ['packs', 'Иконки', 'packs'], ['pointer', 'Курсоры', 'pointer'], ['system', 'Система', 'system']];
+const SECTIONS = [['home', 'Главная', 'home'], ['themes','Темы','wallpaper'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['topbar','Верхняя панель','bar'], ['effects', 'Эффекты', 'stars'], ['packs', 'Иконки', 'packs'], ['pointer', 'Курсоры', 'pointer'], ['system', 'Система', 'system']];
 const ALIAS = { welcome: 'home', about: 'system' };
 const WDESC = {
   clock: 'Крупное время и дата', analog: 'Циферблат с плавной стрелкой', calendar: 'Месяц, планы и расписание по ссылке', weather: 'Сейчас, по часам и на неделю',
@@ -36,7 +36,7 @@ const more = (t, body) => `<details class="box"><summary>${t}${ln('chev', 16)}</
 const keys = (...k) => `<span>${k.map((x) => `<kbd>${x}</kbd>`).join(' ')}</span>`;
 const iconOf = (it) => GD.dockIcon(it);
 
-const View = {};
+const View = {themes:()=>Themes.view()};
 
 /* ---------- Главная ---------- */
 function miniDesk() {
@@ -128,8 +128,7 @@ View.glass = () => `<h2>Стекло и цвет</h2>
 View.pointer = () => `<h2>Курсоры</h2><p class="note">Основная стрелка Windows, пока работает GlassDesk. Выбери рисунок, затем нажми «Применить». Текст, ссылки и изменение размера сохраняют свои указатели.</p>
   <div class="row"><button id="pointerReset" class="btn">Вернуть Windows</button><span class="g" id="pointerStatus" role="status"></span><button class="btn pri" id="pointerApply" disabled>Применить</button></div>
   <p class="note">Первые шесть рисунков — Zen Cursors · MIT</p><div class="choice-grid">${Object.entries({...GD.zen,...GD.pointers}).map(([id,[label]])=>`<button class="choice" data-pointer="${id}" aria-pressed="${GD.cfg.globalPointer && GD.cfg.pointerPack===id ? 'true':'false'}"><img width="44" height="44" src="${GD.pointerURL(id)}">${label}</button>`).join('')}</div>`;
-View.packs = () => `<h2>Иконки</h2><div class="box">${[['original','Оригиналы'],['crystal','Кристалл'],['ice','Контур'],['noir','Мел'],['pop','Бумага']].map(([key,title]) =>
-    row(title, `<div style="display:flex;gap:8px">${['files','settings','library','trash'].map(builtin => '<div class="im" style="width:36px;height:36px">' + GD.dockIcon({builtin},key) + '</div>').join('')}<button class="btn" data-pack="${key}">${get('iconPack') === key ? 'Выбран' : 'Применить'}</button></div>`)).join('')}</div>
+View.packs = () => `<h2>Иконки</h2>${Themes.packs()}
   <p class="note">Для приложений без рисунка в наборе сохраняется их родной значок.</p><h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
     `<div style="display:flex;gap:8px"><div class="im" style="width:36px;height:36px">${GD.dockIcon(it)}</div><button class="btn" data-icon="${i}">Выбрать</button>${GD.cfg.customIcons?.[it.id] ? '<button class="btn" data-original="'+i+'">Сбросить</button>' : ''}</div>`)).join('')}</div><p class="note" id="iconError"></p>`;
 function chooseIcon(id) {
@@ -254,7 +253,7 @@ function go(s, find) {
   }
 }
 // страница перерисовывается, только если поменялся состав (виджеты, программы, обои), а не от каждого ползунка
-const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
+const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
   const main = $('#main'), open = !!$('details[open]', main);
@@ -331,6 +330,7 @@ function bind(root) {
   on('[data-pack]', b => api.setConfig({iconPack:b.dataset.pack}));
   on('[data-icon]', b => chooseIcon(GD.cfg.dock.items[b.dataset.icon].id));
   on('[data-original]', b => api.setConfig({customIcons:{[GD.cfg.dock.items[b.dataset.original].id]:null}}));
+  Themes.bind(root);
   Walls.bind(root);
   on('[data-act]', (b) => act(b.dataset.act));
   $$('[data-rm]', root).forEach((b) => b.onclick = (e) => { e.stopPropagation(); api.dockRemove(b.dataset.rm); });

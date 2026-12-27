@@ -41,6 +41,7 @@
     dockMove: (id, to) => inv('dock_move', { id, to }),
     wallCatalog: (topic,page) => inv('wall_catalog',{topic,page}),
     pointerSet: (name,pixels,hotspot) => inv('pointer_set',{name,pixels,hotspot}),
+    theme: (scene, pack) => inv('theme_set', {scene,pack}),
     wallArt: bytes => inv('wall_art', bytes),
     wallFile: (f) => inv('wall_file', { file: f || null }),
     wallSystem: () => inv('wall_system'),

@@ -19,7 +19,7 @@ const sandbox = vm.createContext({
   location:{search:''}, URLSearchParams
 });
 const run = source => vm.runInContext(source,sandbox);
-for (const name of ['effects','walls','common','icons','settings']) {
+for (const name of ['effects','walls','common','icons','themes','settings']) {
   let src = fs.readFileSync(dir+name+'.js','utf8');
   if (name==='settings') src = src.slice(0,src.lastIndexOf('\n(async () => {'));
   run(src);

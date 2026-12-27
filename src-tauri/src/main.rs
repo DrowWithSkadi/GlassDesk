@@ -205,12 +205,13 @@ fn refresh_wall(app: &AppHandle) {
     let changed = { let mut w = s.wall.lock().unwrap(); if w.0 != url { w.0 = url; true } else { false } };
     if changed { let _ = app.emit("wallpaper", wall_state(app)); }
 }
+mod themes;
+static WALL_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn set_wall_bytes(app: &AppHandle, bytes: &[u8], ext: &str) -> Result<(), String> {
     let s = st(app);
     let dir = s.data.join("wall");
     let _ = std::fs::create_dir_all(&dir);
-    static WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = WRITE.lock().map_err(|_| "Wallpaper lock")?;
+    let _guard = WALL_WRITE.lock().map_err(|_| "Wallpaper lock")?;
     let dst = dir.join(format!("custom-{}.{}", now_ms(), ext));
     std::fs::write(&dst, bytes).map_err(|e| e.to_string())?;
     if !win::set_wallpaper(&dst) {
@@ -1849,7 +1850,7 @@ fn main() {
             get_state, config_set, widget_add, widget_update, widget_remove, widget_photo, photos_add, photos_clear,
             set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
-            apps_list, apps_rescan, apps_launch, apps_context, launch_app, pointer_set, wall_file, wall_catalog, wall_art, wall_system, wall_fit, reset_all, uninstall,
+            apps_list, apps_rescan, apps_launch, apps_context, launch_app, pointer_set, wall_file, wall_catalog, themes::theme_set, wall_art, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
             dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])

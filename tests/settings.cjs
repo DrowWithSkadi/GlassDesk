@@ -27,6 +27,7 @@ const {pathToFileURL}=require('node:url');
             calls.push(['set',patch]);
             handlers.config(config);
           },
+          theme:async(scene,pack)=>calls.push(['theme',scene,pack]),
           wallCatalog:async()=>({items:[],last:1})
         };
       },preview);
@@ -44,7 +45,20 @@ const {pathToFileURL}=require('node:url');
       await click('[data-s="topbar"]');
       await click('[data-quick="lib"]');
       assert.deepEqual(await last(),['set',{bar:{quick:['search','tasks','lib']}}]);
+      await click('[data-s="themes"]');
+      await click('[data-scene="koi"]');
+      await click('[data-style="graphite"]');
+      await page.locator('.scene img').evaluate(img=>img.decode());
+      assert.equal(await page.locator('.sampleDock .graphite').count(),1);
+      assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='theme')),false);
+      await click('#themeApply');
+      assert.deepEqual(await last(),['theme','koi','graphite']);
+      await click('#themeUndo');
+      assert.equal((await last())[1],'undo');
       await click('[data-s="packs"]');
+      assert.equal(await page.locator('[data-pack="graphite"] .graphite').count(),16);
+      await click('[data-pack="graphite"]');
+      assert.deepEqual(await last(),['set',{iconPack:'graphite'}]);
       await click('[data-pack="crystal"]');
       assert.deepEqual(await last(),['set',{iconPack:'crystal'}]);
       for(const id of ['dock','wallpaper','system','home'])await click('[data-s="'+id+'"]');

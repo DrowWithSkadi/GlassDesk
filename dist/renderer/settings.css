@@ -221,3 +221,25 @@ summary:hover { color: var(--fg); }
 .fx .more .snin { display: block; color: var(--fg); font-size: inherit; } .fx .more .snin input[type=range] { flex: none; width: 220px; margin: 0; } .fx .more .snin .val { margin: 0; }
 .snin .row { border-top: 1px solid rgba(255, 255, 255, .08); } .snin .snz { border-top: 1px solid rgba(255, 255, 255, .08); } .snin .snz canvas { border-radius: 0 0 0 14px; }
 .fx .lab { flex: none; margin-top: 8px; }
+
+/* Theme gallery */
+.scene {position:relative;overflow:hidden;border-radius:18px;background:#15191b}
+.scene>img {display:block;width:100%;aspect-ratio:16/8;object-fit:cover}
+.sampleDock {position:absolute;bottom:5%;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:6px 9px;border-radius:18px;background:#19212585;backdrop-filter:blur(16px);border:1px solid #ffffff36;box-shadow:0 6px 18px #0003}
+.sampleDock>* {width:clamp(30px,5vw,52px);aspect-ratio:1;height:auto}
+.sampleDock>div>* {width:100%;height:100%;object-fit:contain}
+.collection {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.edition {text-align:left;color:inherit;background:var(--s1);font:inherit;border:1px solid #ffffff14;border-radius:16px;padding:8px;cursor:pointer}
+.edition:hover {background:var(--s2)}
+.edition[aria-pressed=true] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.edition>img {display:block;width:100%;aspect-ratio:3;object-fit:cover;border-radius:10px}
+.edition b {display:inline-block;margin:9px 5px 3px}
+.edition small {float:right;margin:10px 6px;color:var(--fg2)}
+.editionActions {display:flex;align-items:center;gap:8px;margin:14px 0}
+.editionActions>div {flex:1}
+.editionActions b {font-size:17px}
+.editionActions small {display:block;margin-top:3px;color:var(--fg2)}
+.sheet {display:grid;grid-template-columns:repeat(4,1fr);padding:4%;gap:6px;background:#14181b66;border-radius:10px}
+.sheet .crystal-icon {aspect-ratio:1;height:auto}
+#atelier [role=status] {color:var(--accent);font-size:13px}
+@media(max-width:680px){.editionActions{flex-wrap:wrap}.editionActions>div{flex-basis:100%}}

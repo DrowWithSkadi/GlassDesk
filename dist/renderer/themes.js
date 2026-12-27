@@ -1,0 +1,69 @@
+const Themes = (() => {
+  const scenes = {woods:['Тихий лес','Шалфей','graphite'],koi:['Лунный пруд','Лёд','crystal']};
+  const sets = {graphite:'Графит',crystal:'Кристалл'};
+  let scene, pack, undo=false, busy=false, message='';
+  const samples = (key,indices) => indices.map(i=>GD.sprite(key,i)).join('');
+  const all = Array.from({length:16},(_,i)=>i);
+  function packs(){
+    return `<div class="collection">${Object.entries(sets).map(([key,title])=>
+      `<button class="edition" data-pack="${key}" aria-pressed="${GD.cfg.iconPack===key}">
+        <div class="sheet">${samples(key,all)}</div><b>${title}</b><small>16 иконок</small>
+      </button>`).join('')}</div>
+      <button class="btn" data-pack="original">Вернуть оригинальные иконки</button>`;
+  }
+  function view(){
+    scene ||= GD.cfg.wallpaper?.file?.endsWith('theme-koi.png')?'koi':'woods';
+    pack ||= (Object.hasOwn(sets,GD.cfg.iconPack) ? GD.cfg.iconPack : scenes[scene][2]);
+    const items = GD.cfg.dock.items.slice(0,9);
+    const dock = items.length ? items.map(it=>'<div>'+GD.dockIcon(it,pack)+'</div>').join('') :
+      samples(pack,[0,1,6,9,2,4]);
+    return `<h2>Темы</h2><section id="atelier">
+      <div class="scene"><img src="../assets/${scene}.png" alt="${scenes[scene][0]}">
+        <div class="sampleDock">${dock}</div>
+      </div>
+      <div class="editionActions"><div><b>${scenes[scene][0]}</b>
+        <small>Акцент «${scenes[scene][1]}» · Док 85% · ${sets[pack]}</small></div>
+        ${undo?'<button id="themeUndo" class="btn">Отменить</button>':''}
+        <button id="themeApply" class="btn pri">Применить тему</button>
+      </div>
+      <div role="status"></div>
+      <h3>Обои Windows</h3><div class="collection">
+      ${Object.entries(scenes).map(([id,[title]])=>`<button class="edition" data-scene="${id}" aria-pressed="${scene===id}">
+        <img src="../assets/${id}.png" alt=""><b>${title}</b></button>`).join('')}</div>
+      <h3>Иконки в доке</h3><div class="collection">
+      ${Object.entries(sets).map(([key,title])=>`<button class="edition" data-style="${key}" aria-pressed="${pack===key}">
+        <div class="sheet">${samples(key,[1,5,6,7,8,9,10,2])}</div><b>${title}</b></button>`).join('')}</div>
+      <p class="note">На примере показано до девяти значков. Свои иконки и расположение виджетов сохранятся. Можно отменить последнее применение до закрытия настроек.</p>
+    </section>`;
+  }
+  function bind(root){
+    const area=root.querySelector('#atelier');
+    if(!area)return;
+    const update=()=>{
+      area.querySelectorAll('button').forEach(el=>el.disabled=busy);
+      area.querySelector('[role=status]').textContent=message;
+    };
+    update();
+    area.onclick=async e=>{
+      const b=e.target.closest('button');
+      if(!b||busy)return;
+      message='';
+      if(b.dataset.scene){scene=b.dataset.scene;pack=scenes[scene][2];}
+      else if(b.dataset.style)pack=b.dataset.style;
+      else {
+        const back=b.id==='themeUndo';
+        busy=true;
+        update();
+        try {
+          await api.theme(back?'undo':scene,pack);
+          undo=!back;
+          message=back?'Предыдущее оформление восстановлено.':'Тема применена.';
+          if(back)scene=pack=null;
+        }catch(error){message=String(error);}
+        finally{busy=false;}
+      }
+      if(cur==='themes')render();
+    };
+  }
+  return {view,bind,packs};
+})();

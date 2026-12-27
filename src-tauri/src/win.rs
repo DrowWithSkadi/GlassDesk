@@ -232,9 +232,19 @@ fn reg_del(root: HKEY, key: &str, name: &str) {
     unsafe { let _ = RegDeleteKeyValueW(root, &HSTRING::from(key), &HSTRING::from(name)); }
 }
 
+pub fn wallpaper_path() -> Option<std::path::PathBuf> {
+    let mut buf = vec![0u16; 32768];
+    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32,
+        Some(buf.as_mut_ptr().cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()?; }
+    let end = buf.iter().position(|v| *v == 0)?;
+    Some(String::from_utf16(&buf[..end]).ok()?.into())
+}
 pub fn set_wallpaper(path: &Path) -> bool {
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "WallpaperStyle", "10");
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "TileWallpaper", "0");
+    change_wall_image(path)
+}
+pub fn change_wall_image(path: &Path) -> bool {
     let p = wide(&path.to_string_lossy());
     unsafe {
         SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p.as_ptr() as *mut c_void), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE).is_ok()
