@@ -12,6 +12,7 @@ mod preview;
 mod tahvel;
 mod defaults;
 mod media;
+mod cursor_file;
 mod win;
 
 use serde::Deserialize;
@@ -921,7 +922,7 @@ fn pointer_set(app: AppHandle, name: String, pixels: Vec<u8>, hotspot: [u8;2], s
     } else {
         if name.len()>24 || !name.bytes().all(|b| b.is_ascii_lowercase()) { return Err("Invalid name".into()); }
         let path = s.data.join("pointer.cur");
-        std::fs::write(&path,win::cursor_file(&pixels,hotspot,size)?).map_err(|e|e.to_string())?;
+        std::fs::write(&path,cursor_file::cursor_file(&pixels,hotspot,size)?).map_err(|e|e.to_string())?;
         win::set_pointer(&path)?;
     }
     let mut c = s.cfg.lock().unwrap();

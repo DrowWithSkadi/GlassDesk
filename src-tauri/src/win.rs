@@ -45,29 +45,6 @@ pub fn set_pointer(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// Single 32-bit CUR image. The XOR bitmap and one-bit transparency mask are bottom-up.
-pub fn cursor_file(pixels: &[u8], hotspot: [u8;2], size:u8) -> Result<Vec<u8>, String> {
-    let side = size as usize;
-    if !(24..=80).contains(&size) || hotspot.iter().any(|v| *v>=size) || pixels.len() != side*side*4 || !pixels.chunks_exact(4).any(|p| p[3] > 128) {
-        return Err("Invalid cursor image".into());
-    }
-    let stride = side.div_ceil(32)*4;
-    let data = (pixels.len()+stride*side) as u32;
-    let mut bytes = vec![0,0,2,0,1,0,size,size,0,0,hotspot[0],0,hotspot[1],0];
-    for n in [40+data,22,40,size as u32,2*size as u32,0x00200001,0,data,0,0,0,0] {
-        bytes.extend(n.to_le_bytes());
-    }
-    let mut mask = vec![0u8;stride*side];
-    for (y,row) in pixels.chunks_exact(side*4).rev().enumerate() {
-        for (x,p) in row.chunks_exact(4).enumerate() {
-            bytes.extend([p[2],p[1],p[0],p[3]]);
-            if p[3] == 0 { mask[y*stride+x/8] |= 128 >> (x%8); }
-        }
-    }
-    bytes.extend(mask);
-    Ok(bytes)
-}
-
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe { let _ = GetCursorPos(&mut p); }

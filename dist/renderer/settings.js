@@ -194,19 +194,21 @@ function topPreview(){
     ${c.lang?'RU':''}${right.map(k=>ln(k,16)+(c.percent&&k==='vol2'?' 62%':'')).join('')}${c.clock?' 15:42':''}</div>`;
 }
 View.topbar = () => {
-  const active=GD.quick();
+  const active=GD.quick(), available=Object.keys(GD.actions).filter(k=>!active.includes(k));
   return `${panelHeading('bar','Верхняя панель')}
     <div class="barScene" aria-hidden="true">${topPreview()}</div>
     <div class="box">
     ${row('Когда показывать',seg('data-k="bar.mode"',GD.cfg.bar.mode||'auto',[['auto','У края экрана'],['always','Всегда']]),'Скрывается в полноэкранных приложениях')}
     ${row('Непрозрачность фона', range('bar.opacity', 0, 100, 1, 'pct'))}</div>
     ${panelStyle('bar')}
-    <h3>Быстрые действия</h3>
-    <div class="box actionsList">${active.map((id,i)=>row(ln(GD.actions[id][1],18)+' '+GD.actions[id][0],
+    <h3>Быстрые действия <small class="actionCount">${active.length} из ${Object.keys(GD.actions).length}</small></h3>
+    ${active.length?'':'<p class="note">Выбери действия ниже, чтобы они появились слева на панели.</p>'}
+    <div class="box actionsList">${active.map((id,i)=>row('<span class="orderNum">'+(i+1)+'</span>'+ln(GD.actions[id][1],18)+' '+GD.actions[id][0],
       `<button class="btn" data-quick="${id}" data-shift="-1" aria-label="Левее · ${GD.actions[id][0]}" ${i===0?'disabled':''}>${ln('previous',17)}</button>
        <button class="btn" data-quick="${id}" data-shift="1" aria-label="Правее · ${GD.actions[id][0]}" ${i===active.length-1?'disabled':''}>${ln('next',17)}</button>
-       <button class="btn" data-quick="${id}">Убрать</button>`)).join('')}</div>
-    <div class="topic-list addActions">${Object.keys(GD.actions).filter(k=>!active.includes(k)).map(k=>`<button class="btn" data-quick="${k}">${ln('plus',15)}${GD.actions[k][0]}</button>`).join('')}</div>
+       <button class="btn" data-quick="${id}" aria-label="Убрать · ${GD.actions[id][0]}">Убрать</button>`)).join('')}</div>
+    ${available.length?'<h3>Добавить на панель</h3>':''}
+    <div class="addActions">${available.map(k=>`<button class="btn" data-quick="${k}" aria-label="Добавить · ${GD.actions[k][0]}">${ln(GD.actions[k][1],18)}<span>${GD.actions[k][0]}</span>${ln('plus',16)}</button>`).join('')}</div>
     <h3>Системные элементы</h3><div class="box">
     ${row('Проценты рядом со значками', sw('bar.percent', 'Проценты рядом со значками'))}
     ${row('Название открытой программы', sw('bar.app', 'Название открытой программы'))}
@@ -298,6 +300,7 @@ function go(s, find) {
 const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.pointerSize, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
+  const focused=document.activeElement?.dataset;
   const main = $('#main'), open = !!$('details[open]', main);
   GD.glassEls = GD.glassEls.filter((g) => !main.contains(g.el));
   main.innerHTML = `<div class="sec${anim ? ' in' : ''}">${View[cur]()}</div>`;
@@ -308,6 +311,12 @@ function render(anim) {
     }
   }
   shown = shape(); bind(main);
+  if(!anim && focused?.quick && cur==='topbar'){
+    const targets=$$('[data-quick]:enabled',main).filter(b=>b.dataset.quick===focused.quick);
+    const next=targets.find(b=>b.dataset.shift===focused.shift)||targets[0];
+    next?.focus({preventScroll:true});
+    if(next?.matches(':focus-visible'))next.scrollIntoView({block:'nearest'});
+  }
   if (cur === 'glass') setupPreview(); if (cur === 'dock') setupBar(); if (cur === 'effects') setupSnowball();
   requestAnimationFrame(() => GD.updateGlass());
 }

@@ -168,3 +168,17 @@ button:disabled {opacity:.46;cursor:default!important}
   #pointerStage {display:none}
   .ui-settings .choice-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+.actionCount,.orderNum {font-size:12px;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.actionCount {margin-left:6px}
+.orderNum {width:18px;text-align:center;flex:none}
+.addActions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr));gap:8px}
+.addActions .btn {padding:10px 12px;height:auto;min-height:48px;gap:10px;text-align:left;white-space:normal;background:var(--layer)}
+.addActions .btn span {flex:1}
+.addActions .btn svg {flex:none}
+.addActions .btn svg:last-child {color:var(--accent)}
+.addActions .btn:hover {background:var(--hover)}
+@media(max-width:820px) {
+  .actionsList .orderNum {display:none}
+  .ui-settings .actionsList .row {gap:3px;padding:6px 8px}
+  .actionsList .g {gap:6px;font-size:13px}
+}

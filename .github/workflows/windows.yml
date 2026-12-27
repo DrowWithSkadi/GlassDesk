@@ -17,6 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node tests/renderer.cjs
+      - name: Check cursor bitmaps and hotspots
+        run: |
+          rustc --edition 2021 --test src-tauri/src/cursor_file.rs -o cursor-tests.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\cursor-tests.exe
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
       - uses: actions/upload-artifact@v6
         with:
