@@ -130,9 +130,27 @@ View.glass = () => `<h2>Стекло и цвет</h2>
     ${row('Зернистость', range('glass.noise', 0, 100, 1, 'pct'))}`)}`;
 
 /* ---------- Обои ---------- */
-View.pointer = () => `<h2>Курсоры</h2><p class="note">Основная стрелка Windows, пока работает GlassDesk. Выбери рисунок, затем нажми «Применить». Текст, ссылки и изменение размера сохраняют свои указатели.</p>
-  <div class="row pinnedActions"><button id="pointerReset" class="btn">Вернуть Windows</button><span class="g" id="pointerStatus" role="status">${GD.cfg.globalPointer?esc(GD.cursors[GD.cfg.pointerPack]?.[0]):"Системный курсор"}</span><button class="btn pri" id="pointerApply" disabled>Применить</button></div>
-  <p class="note">Zen · Pixelarticons · Lucide · Solar · Fluent. У декоративных значков точка нажатия в центре.</p><div class="choice-grid">${Object.entries(GD.cursors).map(([id,[label]])=>`<button class="choice" data-pointer="${id}" aria-pressed="${GD.cfg.globalPointer && GD.cfg.pointerPack===id ? 'true':'false'}"><img width="44" height="44" src="${GD.pointerURL(id)}">${label}</button>`).join('')}</div>`;
+View.pointer = () => {
+  const size=GD.cfg.pointerSize||40;
+  const current=GD.cfg.globalPointer&&GD.cursors[GD.cfg.pointerPack]?GD.cfg.pointerPack:'ice';
+  return `<h2>Курсоры</h2>
+    <div class="pinnedActions pointerLab">
+      <div id="pointerStage" aria-label="Примерка курсора">
+        <div><img alt=""></div><div><img alt=""></div>
+      </div>
+      <div class="pointerInfo">
+        <div class="pointerName"><b id="pointerName"></b><span role="status" id="pointerStatus"></span></div>
+        <label for="pointerSize">Размер <output id="pointerValue">${size} px</output></label>
+        <input id="pointerSize" type="range" min="24" max="80" step="4" value="${size}">
+        <div><button id="pointerReset" class="btn">Вернуть Windows</button><button class="btn pri" id="pointerApply">Применить</button></div>
+      </div>
+    </div>
+    <p class="note">Проведи указателем по образцу для примерки. В Windows изменится основная стрелка на время работы GlassDesk. Указатели для текста и ссылок сохранятся.</p>
+    ${[['Стрелки',0,12],['Жесты и инструменты',12,16],['Прицелы и символы',16,20]].map(([label,start,end])=>
+      `<h3>${label}</h3><div class="choice-grid">${Object.entries(GD.cursors).slice(start,end).map(([id,[name]])=>
+        `<button class="choice" data-pointer="${id}" aria-pressed="${current===id}"><img width="52" height="52" alt="" src="${GD.pointerURL(id)}">${name}</button>`).join('')}</div>`).join('')}
+    <p class="note">Bibata · BreezeX · macOS · Fuchsia · GoogleDot · Rosé Pine</p>`;
+};
 View.packs = () => `<h2>Иконки</h2>${Themes.packs()}
   <p class="note">Для приложений без рисунка в наборе сохраняется их родной значок.</p><h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
     `<div style="display:flex;gap:8px"><div class="im" style="width:36px;height:36px">${GD.dockIcon(it)}</div><button class="btn" data-browse="${i}">Галерея</button><button class="btn" data-icon="${i}">Файл</button>${GD.cfg.customIcons?.[it.id] ? '<button class="btn" data-original="'+i+'">Сбросить</button>' : ''}</div>`)).join('')}</div><p class="note" id="iconError"></p>`;
@@ -229,7 +247,7 @@ View.effects = () => {
   const fx = ([k, t, ic, a]) => `<div class="box fx" data-t="${t}"><div class="t">${ln(ic, 20)}<div class="g">${t}</div>${sw('effects.' + k, t)}</div><div class="more"><div><span class="lab">${a}</span>${range(`effects.${k}Amount`, 10, 100, 1, 'pct')}</div></div></div>`;
   const snow = `<div class="box fx wide" data-t="Снег"><div class="t">${ln('snow', 20)}<div class="g">Снег</div>${sw('effects.snow', 'Снег')}</div><div class="more"><div class="snin">
     ${row('Сколько снега', range('effects.snowAmount', 10, 100, 1, 'pct'))}
-    ${row('Ложится на виджеты', sw('effects.snowSettle', 'Ложится на виджеты'))}
+    ${row('Ложится на виджеты', sw('effects.snowSettle', 'Ложится на виджеты'),'Проведи курсором по краю виджета, чтобы смахнуть снег.')}
     <div class="snz" data-t="Снежок"><canvas id="snz" width="472" height="352"></canvas><div class="tx"><div style="display:flex;justify-content:space-between;gap:12px"><h3>Снежок</h3>${sw('effects.snowman', 'Снежок')}</div><p>Ходит по виджетам и чистит снег. Его можно погладить, ткнуть или взять мышкой. А если подкрасться со спины, испугается.</p><div class="em"></div></div></div>
   </div></div></div>`;
   return `<h2>Эффекты</h2>` + FXS.map(([h, l], i) => `<h3>${h}</h3><div class="fxs">${i ? '' : snow}${l.map(fx).join('')}</div>`).join('');
@@ -249,6 +267,7 @@ function updRow() {
 }
 View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обновления</h3><div class="box">${updRow()}${row('Проверять автоматически', sw('system.autoUpdate', 'Проверять автоматически'), 'При запуске и каждые полчаса. Когда выйдет новая версия, придёт уведомление')}</div>
   <h3>Запуск</h3><div class="box">${row('Запускать вместе с Windows', sw('system.autostart', 'Запускать вместе с Windows'), 'Работает в фоне, значок в трее у часов')}${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'))}</div>
+  <h3>Прокрутка</h3><div class="box">${row('Скорость на тачпаде',seg('data-k="scrollSpeed"',String(GD.cfg.scrollSpeed||200),[['100','1×'],['150','1,5×'],['200','2×'],['300','3×'],['400','4×']]),'Для плавных жестов внутри GlassDesk. 1× — системная скорость.')}</div>
   <h3>Горячие клавиши</h3><div class="box">${row('Переставить виджеты', keys('Ctrl', 'Alt', 'W'))}${row('Все программы', keys('Ctrl', 'Alt', 'A'))}${row('Скрыть или показать виджеты', keys('Ctrl', 'Alt', 'H'))}${row('Открыть настройки', keys('Ctrl', 'Alt', 'G'))}</div>
   <h3>Сброс и удаление</h3><div class="box">${row('Сбросить настройки', '<button class="btn red" data-act="reset">Сбросить</button>', 'Виджеты и панель станут как в первый день')}${row('Закрыть GlassDesk', '<button class="btn" data-act="quit">Закрыть</button>')}${row('Удалить с компьютера', '<button class="btn red" data-act="uninstall">Удалить</button>')}</div>
   <p class="note">GlassDesk ${esc(GD.state.version)}. Интернет нужен для онлайн-каталога обоев, прогноза погоды и обновлений.</p>`;
@@ -276,7 +295,7 @@ function go(s, find) {
   }
 }
 // страница перерисовывается, только если поменялся состав (виджеты, программы, обои), а не от каждого ползунка
-const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
+const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.pointerSize, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
   const main = $('#main'), open = !!$('details[open]', main);
@@ -335,39 +354,73 @@ function bind(root) {
     if(!input.disabled)input.click();
   });
   for(const label of root.querySelectorAll('.qk label'))label.onclick=e=>e.stopPropagation();
-  for(const item of root.querySelectorAll('[data-pointer]')){
-    const name=item.dataset.pointer, [,,x,y]=GD.cursors[name];
-    item.style.setProperty('--exampleCursor','url("'+GD.pointerURL(name)+'") '+x+' '+y+',pointer');
-  }
-  let cursorChoice;
-  on('[data-pointer]', b => {
-    cursorChoice=b.dataset.pointer;
-    for(const n of root.querySelectorAll('[data-pointer]')) n.setAttribute('aria-pressed',String(n===b));
-    $('#pointerApply',root).disabled=false;
-    $('#pointerStatus',root).textContent='Выбран · '+GD.cursors[cursorChoice][0];
-  });
-  async function applyPointer(name) {
-    const status=$('#pointerStatus',root);
-    status.textContent='Применение…';
-    root.querySelectorAll('.pinnedActions button, [data-pointer]').forEach(n=>n.disabled=true);
-    try {
-      let pixels=[];
-      if(name!=='system'){
-        const img=new Image(); img.src=GD.pointerURL(name); await img.decode();
-        const c=document.createElement('canvas'); c.width=c.height=32;
-        const ctx=c.getContext('2d'); ctx.drawImage(img,0,0,32,32);
-        pixels=Array.from(ctx.getImageData(0,0,32,32).data);
-      }
-      await api.pointerSet(name,pixels,GD.cursors[name]?.slice(2) || [3,2]);
-      if (cur==='pointer') render();
-    } catch {
-      status.textContent='Не удалось сменить курсор. Попробуй ещё раз.';
-      root.querySelectorAll('.pinnedActions button, [data-pointer]').forEach(n=>n.disabled=false);
-      if(!cursorChoice && $('#pointerApply',root))$('#pointerApply',root).disabled=true;
+  const slider=$('#pointerSize',root);
+  if(slider){
+    let choice=$('[data-pointer][aria-pressed=true]',root).dataset.pointer;
+    const stage=$('#pointerStage',root),status=$('#pointerStatus',root);
+    const apply=$('#pointerApply',root),reset=$('#pointerReset',root);
+    const cards=[...root.querySelectorAll('[data-pointer]')];
+    const buffers=new Map();
+    function raster(id,size){
+      const key=id+size;
+      if(buffers.has(key))return buffers.get(key);
+      const img=cards.find(el=>el.dataset.pointer===id).querySelector('img');
+      if(!img.naturalWidth)return null;
+      const canvas=document.createElement('canvas');
+      canvas.width=canvas.height=size;
+      canvas.getContext('2d').drawImage(img,0,0,size,size);
+      const [x,y]=GD.hotspot(id,size);
+      const entry={canvas,cursor:'url("'+canvas.toDataURL()+'") '+x+' '+y+',auto'};
+      buffers.set(key,entry);
+      return entry;
     }
+    function preview(){
+      const size=+slider.value;
+      fill(slider);
+      $('#pointerName',root).textContent=GD.cursors[choice][0];
+      $('#pointerValue',root).textContent=size+' px';
+      const same=GD.cfg.globalPointer&&choice===GD.cfg.pointerPack&&size===GD.cfg.pointerSize;
+      status.textContent=same?'Применён':'Примерка';
+      apply.disabled=!!same;
+      for(const img of stage.querySelectorAll('img')){
+        img.src=GD.pointerURL(choice);img.width=img.height=size;
+      }
+      stage.style.cursor=raster(choice,size)?.cursor||'auto';
+      for(const b of cards)b.setAttribute('aria-pressed',String(b.dataset.pointer===choice));
+    }
+    for(const card of cards){
+      const id=card.dataset.pointer;
+      card.onclick=()=>{choice=id;preview()};
+      card.onpointerenter=()=>{card.style.cursor=raster(id,+slider.value)?.cursor||'pointer'};
+      card.querySelector('img').onload=()=>{if(id===choice)preview()};
+    }
+    slider.oninput=preview;
+    preview();
+    async function commit(name){
+      const size=+slider.value;
+      const buttons=[apply,reset,slider,...cards];
+      buttons.forEach(b=>b.disabled=true);
+      status.textContent='Применение…';
+      try{
+        let pixels=[],spot=[0,0];
+        if(name!=='system'){
+          const {canvas}=raster(name,size);
+          pixels=Array.from(canvas.getContext('2d').getImageData(0,0,size,size).data);
+          spot=GD.hotspot(name,size);
+        }
+        await api.pointerSet(name,pixels,spot,size);
+        if(cur==='pointer'){
+          render();
+          $('#pointerStatus').textContent=name==='system'?'Курсор Windows':'Применён';
+        }
+      }catch{
+        buttons.forEach(b=>b.disabled=false);
+        status.textContent='Ошибка. Повтори попытку.';
+      }
+    }
+    apply.onclick=()=>commit(choice);
+    reset.onclick=()=>commit('system');
   }
-  on('#pointerApply',()=>applyPointer(cursorChoice));
-  on('#pointerReset',()=>applyPointer('system'));
   on('[data-pack]', b => api.setConfig({iconPack:b.dataset.pack}));
   on('[data-browse]', b=>Themes.choose(root,GD.cfg.dock.items[b.dataset.browse].id));
   on('#toneOff',()=>{GD.tint('');api.setConfig({iconTint:''})});

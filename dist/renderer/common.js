@@ -7,7 +7,23 @@ const GD = {
   emit(ev, ...a) { (this._h[ev] || []).forEach((f) => { try { f(...a); } catch (e) { console.error(e); } }); },
 };
 
+// WebView2 exposes high-resolution two-finger gestures as small pixel deltas.
+GD.preciseWheel = e => !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey &&
+  e.deltaMode===0 && Math.abs(e.deltaY)>0 && Math.abs(e.deltaY)<48 && Math.abs(e.deltaY)>Math.abs(e.deltaX);
+GD.scrollGain = () => Math.min(4,Math.max(1,(Number(GD.cfg?.scrollSpeed)||200)/100));
+GD.scrollGesture = e => {
+  if(e.defaultPrevented || !e.cancelable || !GD.preciseWheel(e) || GD.scrollGain()===1)return;
+  for(const node of e.composedPath()){
+    if(!(node instanceof HTMLElement)||node.scrollHeight<=node.clientHeight+1)continue;
+    if(!['auto','scroll'].includes(getComputedStyle(node).overflowY))continue;
+    if(e.deltaY<0?node.scrollTop<=0:node.scrollTop+node.clientHeight>=node.scrollHeight-1)continue;
+    e.preventDefault();
+    node.scrollBy({top:e.deltaY*GD.scrollGain(),behavior:'instant'});
+    return;
+  }
+};
 GD.init = async function () {
+  document.addEventListener('wheel', GD.scrollGesture,{passive:false});
   const s = await api.getState();
   GD.state = s; GD.cfg = s.config; GD.winPos = s.winPos; GD.editMode = s.editMode;
   GD.display = s.wallpaper.display || GD.display;
@@ -32,23 +48,32 @@ GD.actions = {
   explore:['Проводник','folder'],desktop:['Рабочий стол','home'],start:['Пуск','sidebar']
 };
 GD.quick = () => [...new Set((GD.cfg.bar?.quick || []).filter(id=>Object.hasOwn(GD.actions,id)))];
-GD.zen = {
-  zen:['Zen','default',11,8], mirror:['Зеркало','right_ptr',21,8],
-  hand:['Указатель','pointer',13,9], write:['Карандаш','pencil',6,25],
-  palm:['Ладонь','openhand',16,16], focus:['Прицел','crosshair',16,16]
-};
 GD.gallery = {night:'Полночь',smoke:'Дымчатое стекло',solar:'Дуэт',lucide:'Линия',pixelarticons:'Пиксель',fluent:'Объекты',graphite:'Графит',crystal:'Кристалл'};
-GD.cursors = {...GD.zen};
-for (const [lib,entries] of Object.entries({
-  pixelarticons:[['Пиксель',8,5],['Рука',12,4],['Меч',27,4],['Перо',5,27],['Звезда']],
-  lucide:[['Контур',4,4],['Навигатор',29,3],['Север',16,3],['Мишень'],['Перо',4,28]],
-  solar:[['Мята',5,5],['Щелчок',5,5],['Кнопка'],['Компас']],
-  fluent:['Сакура','Бабочка','Перо','Волшебство','Чёрный кот','Луна','Тюльпан','Клён','Сердце','Снежинка','Кольцо','Солнце','Комета','Единорог','Радуга'].map(n=>[n])
-})) entries.forEach(([label,x=16,y=16],i)=>{
-  GD.cursors[lib+String.fromCharCode(97+i)]=[label,lib+'-'+(16+i),x,y];
-});
-GD.pointerURL = name => Object.hasOwn(GD.cursors,name)
-  ? '../assets/'+(Object.hasOwn(GD.zen,name)?'zen':'gallery')+'/'+GD.cursors[name][1]+'.svg':'';
+GD.cursors = {"ice":["Bibata Ice",55,17,256],
+  "classic":["Bibata Classic",55,17,256],
+  "mac":["macOS",80,38,256],
+  "breeze":["BreezeX Light",69,30,257],
+  "pink":["Fuchsia",33,33,257],
+  "amber":["Bibata Amber",55,17,256],
+  "rose":["Rosé Pine",57,30,200],
+  "dawn":["Rosé Dawn",57,30,200],
+  "fpop":["Fuchsia Pop",128,16,257],
+  "white":["macOS White",128,36,256],
+  "left":["BreezeX Left",181,30,257],
+  "right":["Bibata Left",204,17,256],
+  "hand":["macOS Hand",92,53,257],
+  "link":["BreezeX Hand",117,36,257],
+  "pen":["macOS Pencil",37,218,257],
+  "pipette":["BreezeX Pick",53,201,257],
+  "target":["Fuchsia Aim",128,128,257],
+  "cross":["macOS Cross",128,128,257],
+  "dot":["Google Dot",100,100,200],
+  "pirate":["Rosé Pirate",100,100,200]};
+GD.pointerURL=id=>Object.hasOwn(GD.cursors,id)?'../assets/pointers/'+id+'.svg':'';
+GD.hotspot=(id,size)=>{
+  const [,x,y,n]=GD.cursors[id];
+  return [x,y].map(v=>Math.min(size-1,Math.round(v*size/n)));
+};
 GD.sprite = (pack,i) => {
   const layout={
     night:[284,[45,338,631,925],[62,352,643,932]],

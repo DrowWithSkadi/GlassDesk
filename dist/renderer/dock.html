@@ -366,9 +366,9 @@
     /* Прокрутка / свайп над доком открывает библиотеку */
     let wheelAcc = 0, wheelT;
     dock.addEventListener('wheel', (e) => {
-      if (libOn) return;
+      if(libOn || e.ctrlKey || Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
       e.preventDefault();
-      wheelAcc += Math.abs(e.deltaY);
+      wheelAcc += Math.abs(e.deltaY)*(GD.preciseWheel(e)?GD.scrollGain():e.deltaMode===1?32:1);
       clearTimeout(wheelT); wheelT = setTimeout(() => { wheelAcc = 0; }, 300);
       if (wheelAcc > 60) { wheelAcc = 0; api.libraryOpen(); }
     }, { passive: false });

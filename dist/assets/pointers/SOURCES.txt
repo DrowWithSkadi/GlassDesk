@@ -1,0 +1,23 @@
+Standalone cursor artwork. GPL v3, see LICENSE.txt. Original SVG geometry retained. Theme colors applied using the upstream build palettes.
+Authors: ful1e5 and contributors, Rose Pine contributors.
+
+Bibata Ice · Bibata-Modern-Ice · svg/groups/modern/left_ptr.svg · https://github.com/ful1e5/Bibata_Cursor/tree/ddb09273cde49faeb6a32282660ff4293f52d6e0
+Bibata Classic · Bibata-Original-Classic · svg/groups/original/left_ptr.svg · https://github.com/ful1e5/Bibata_Cursor/tree/ddb09273cde49faeb6a32282660ff4293f52d6e0
+macOS · macOS · svg/left_ptr.svg · https://github.com/ful1e5/apple_cursor/tree/fe044a42b4e9cea16ea762d2ed9004f6d7b35543
+BreezeX Light · BreezeX-Light · svg/left_ptr.svg · https://github.com/ful1e5/BreezeX_Cursor/tree/5db7bc67873193b6fe837983c6401803df4f4408
+Fuchsia · Fuchsia · svg/left_ptr.svg · https://github.com/ful1e5/fuchsia-cursor/tree/33278b8fe220c0204d3eea0c0ed83482b9c34e75
+Bibata Amber · Bibata-Modern-Amber · svg/groups/modern/left_ptr.svg · https://github.com/ful1e5/Bibata_Cursor/tree/ddb09273cde49faeb6a32282660ff4293f52d6e0
+Rosé Pine · Pine · svg/static/left_ptr.svg · https://github.com/rose-pine/cursor/tree/7c923d1a2eb90550112c81bb0db1e2a9ef1c0419
+Rosé Dawn · Dawn · svg/static/left_ptr.svg · https://github.com/rose-pine/cursor/tree/7c923d1a2eb90550112c81bb0db1e2a9ef1c0419
+Fuchsia Pop · Fuchsia-Pop · svg/center_ptr.svg · https://github.com/ful1e5/fuchsia-cursor/tree/33278b8fe220c0204d3eea0c0ed83482b9c34e75
+macOS White · macOS-White · svg/center_ptr.svg · https://github.com/ful1e5/apple_cursor/tree/fe044a42b4e9cea16ea762d2ed9004f6d7b35543
+BreezeX Left · BreezeX-Dark · svg/right_ptr.svg · https://github.com/ful1e5/BreezeX_Cursor/tree/5db7bc67873193b6fe837983c6401803df4f4408
+Bibata Left · Bibata-Original-Ice · svg/groups/original/right_ptr.svg · https://github.com/ful1e5/Bibata_Cursor/tree/ddb09273cde49faeb6a32282660ff4293f52d6e0
+macOS Hand · macOS · svg/hand2.svg · https://github.com/ful1e5/apple_cursor/tree/fe044a42b4e9cea16ea762d2ed9004f6d7b35543
+BreezeX Hand · BreezeX-Light · svg/hand2.svg · https://github.com/ful1e5/BreezeX_Cursor/tree/5db7bc67873193b6fe837983c6401803df4f4408
+macOS Pencil · macOS · svg/pencil.svg · https://github.com/ful1e5/apple_cursor/tree/fe044a42b4e9cea16ea762d2ed9004f6d7b35543
+BreezeX Pick · BreezeX-Dark · svg/color-picker.svg · https://github.com/ful1e5/BreezeX_Cursor/tree/5db7bc67873193b6fe837983c6401803df4f4408
+Fuchsia Aim · Fuchsia · svg/crosshair.svg · https://github.com/ful1e5/fuchsia-cursor/tree/33278b8fe220c0204d3eea0c0ed83482b9c34e75
+macOS Cross · macOS · svg/crosshair.svg · https://github.com/ful1e5/apple_cursor/tree/fe044a42b4e9cea16ea762d2ed9004f6d7b35543
+Google Dot · Blue · svg/static/left_ptr.svg · https://github.com/ful1e5/Google_Cursor/tree/7e416f8ae074a9346bf860961a0c4d47a58f4f00
+Rosé Pirate · Pine · svg/static/pirate.svg · https://github.com/rose-pine/cursor/tree/7c923d1a2eb90550112c81bb0db1e2a9ef1c0419

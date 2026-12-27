@@ -181,6 +181,12 @@ fn load_cfg(data: &Path, wa: (i64, i64, i64, i64)) -> (Value, bool) {
                 if matches!(d["iconPack"].as_str(),Some("noir"|"ice"|"pop")) { d["iconPack"]=json!("original"); }
                 d["schema"] = json!(8);
             }
+            if d["schema"].as_i64().unwrap_or(1)<9 {
+                // Older CUR files were created from unrelated decorative symbols.
+                d["globalPointer"]=json!(false);
+                d["pointerPack"]=json!("system");
+                d["schema"]=json!(9);
+            }
             (d, false)
         }
         None => (d, true),
@@ -908,17 +914,18 @@ fn win_min(window: WebviewWindow) { let _ = window.minimize(); }
 #[tauri::command]
 fn win_max(window: WebviewWindow) { if window.is_maximized().unwrap_or(false) { let _ = window.unmaximize(); } else { let _ = window.maximize(); } }
 #[tauri::command]
-fn pointer_set(app: AppHandle, name: String, pixels: Vec<u8>, hotspot: [u8;2]) -> Result<(),String> {
+fn pointer_set(app: AppHandle, name: String, pixels: Vec<u8>, hotspot: [u8;2], size:u8) -> Result<(),String> {
     let s = st(&app);
     if name == "system" {
         win::reset_pointer()?;
     } else {
         if name.len()>24 || !name.bytes().all(|b| b.is_ascii_lowercase()) { return Err("Invalid name".into()); }
         let path = s.data.join("pointer.cur");
-        std::fs::write(&path,win::cursor_file(&pixels,hotspot)?).map_err(|e|e.to_string())?;
+        std::fs::write(&path,win::cursor_file(&pixels,hotspot,size)?).map_err(|e|e.to_string())?;
         win::set_pointer(&path)?;
     }
     let mut c = s.cfg.lock().unwrap();
+    if name!="system" { c["pointerSize"]=json!(size); }
     c["pointerPack"] = json!(name);
     c["globalPointer"] = json!(name!="system");
     drop(c);

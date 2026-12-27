@@ -284,7 +284,7 @@
       q[k] = val; if (q[k + 'T']) return;
       q[k + 'T'] = setTimeout(() => { q[k + 'T'] = 0; api.sysDo(`${k}:${q[k]}`); }, 50);
     }
-    const step = (k, e) => { e.preventDefault(); const cur = k === 'vol' ? s.vol && s.vol.v : s.bri; if (cur == null) return; send(k, Math.max(k === 'vol' ? 0 : 1, Math.min(100, cur + (e.deltaY < 0 ? 4 : -4)))); };
+    const step = (k, e) => { if(e.ctrlKey||e.shiftKey||!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY))return; if(GD.preciseWheel(e)&&e.target.closest('.popover'))return; e.preventDefault(); const cur = k === 'vol' ? s.vol && s.vol.v : s.bri; if (cur == null) return; send(k, Math.max(k === 'vol' ? 0 : 1, Math.min(100, cur + (e.deltaY < 0 ? 4 : -4)))); };
     $('vol').addEventListener('wheel', (e) => step('vol', e), { passive: false }); $('sVol').addEventListener('wheel', (e) => step('vol', e), { passive: false });
     $('bri').addEventListener('wheel', (e) => step('bri', e), { passive: false }); $('sBri').addEventListener('wheel', (e) => step('bri', e), { passive: false });
     $('sVol').querySelector('input').oninput = (e) => send('vol', +e.target.value);

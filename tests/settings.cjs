@@ -36,7 +36,7 @@ const path=require('node:path');
           updateState:async()=>({status:'idle'}),
           setEditMode:v=>calls.push(['edit',v]),
           close:()=>calls.push(['close']),
-          pointerSet:async(k,p)=>calls.push(['cursor',k,p.length,p.some(x=>x>0)]),
+          pointerSet:async(k,p,spot,size)=>calls.push(['cursor',k,p.length,p.some(x=>x>0),spot,size]),
           setConfig:async patch=>{
             if(patch.bar)Object.assign(config.bar,patch.bar);
             else Object.assign(config,patch);
@@ -68,14 +68,25 @@ const path=require('node:path');
         }
         return images.length;
       });
-      assert.equal(pointers,35);
-      await click('[data-pointer="fluenta"]');
+      assert.equal(pointers,20);
+      const distance=await page.locator('#main').evaluate(el=>{
+        const fire=(deltaY,ctrlKey=false)=>el.dispatchEvent(new WheelEvent('wheel',{deltaY,ctrlKey,cancelable:true,bubbles:true}));
+        el.scrollTop=0;fire(10);const first=el.scrollTop;fire(10,true);fire(120);return [first,el.scrollTop];
+      });
+      assert.deepEqual(distance,[20,20]);
+      await page.locator('#pointerSize').press('End');
+      assert.equal(await page.locator('#pointerValue').textContent(),'80 px');
+      if(preview){
+        const shot=await page.locator('.layout').screenshot({type:'jpeg',quality:68});
+        for(const part of shot.toString('base64').match(/.{1,3500}/g))console.log('UI_settings '+part);
+      }
+      await click('[data-pointer="ice"]');
       await page.locator('[data-pointer]').last().scrollIntoViewIfNeeded();
       assert.ok(await page.locator('#pointerApply').evaluate(n=>n.getBoundingClientRect().top>=40));
       assert.equal(await page.locator('#pointerApply').isEnabled(),true);
       await click('#pointerApply');
       await page.waitForFunction(()=>calls.some(c=>c[0]==='cursor'));
-      assert.deepEqual(await last(),['cursor','fluenta',4096,true]);
+      assert.deepEqual(await last(),['cursor','ice',25600,true,[17,5],80]);
       await click('[data-s="topbar"]');
       await click('[data-k="bar.mode"] [data-v="always"]');
       assert.deepEqual(await last(),['set',{bar:{mode:'always'}}]);

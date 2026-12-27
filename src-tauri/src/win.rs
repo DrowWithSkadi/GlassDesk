@@ -30,8 +30,15 @@ pub fn reset_pointer() -> Result<(), String> {
 }
 
 pub fn set_pointer(path: &Path) -> Result<(), String> {
+    let header = std::fs::read(path).map_err(|e|e.to_string())?;
+    if header.len()<22 || !header.starts_with(&[0,0,2,0,1,0]) || header[6]!=header[7] || !(24..=80).contains(&header[6]) {
+        return Err("Invalid cursor size".into());
+    }
+    let side = header[6] as i32;
     unsafe {
-        let handle = LoadCursorFromFileW(&HSTRING::from(path.as_os_str())).map_err(|e| e.to_string())?;
+        let image = LoadImageW(None,&HSTRING::from(path.as_os_str()),IMAGE_CURSOR,side,side,LR_LOADFROMFILE)
+            .map_err(|e|e.to_string())?;
+        let handle = HCURSOR(image.0);
         SetSystemCursor(handle, OCR_NORMAL).map_err(|e| e.to_string())?;
     }
     POINTER_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -39,19 +46,22 @@ pub fn set_pointer(path: &Path) -> Result<(), String> {
 }
 
 // Single 32-bit CUR image. The XOR bitmap and one-bit transparency mask are bottom-up.
-pub fn cursor_file(pixels: &[u8], hotspot: [u8;2]) -> Result<Vec<u8>, String> {
-    if hotspot.iter().any(|v| *v>=32) || pixels.len() != 32*32*4 || !pixels.chunks_exact(4).any(|p| p[3] > 128) {
+pub fn cursor_file(pixels: &[u8], hotspot: [u8;2], size:u8) -> Result<Vec<u8>, String> {
+    let side = size as usize;
+    if !(24..=80).contains(&size) || hotspot.iter().any(|v| *v>=size) || pixels.len() != side*side*4 || !pixels.chunks_exact(4).any(|p| p[3] > 128) {
         return Err("Invalid cursor image".into());
     }
-    let mut bytes = vec![0,0,2,0,1,0,32,32,0,0,hotspot[0],0,hotspot[1],0];
-    for n in [4264u32,22,40,32,64,0x00200001,0,4224,0,0,0,0] {
+    let stride = side.div_ceil(32)*4;
+    let data = (pixels.len()+stride*side) as u32;
+    let mut bytes = vec![0,0,2,0,1,0,size,size,0,0,hotspot[0],0,hotspot[1],0];
+    for n in [40+data,22,40,size as u32,2*size as u32,0x00200001,0,data,0,0,0,0] {
         bytes.extend(n.to_le_bytes());
     }
-    let mut mask = [0u8;128];
-    for (y,row) in pixels.chunks_exact(128).rev().enumerate() {
+    let mut mask = vec![0u8;stride*side];
+    for (y,row) in pixels.chunks_exact(side*4).rev().enumerate() {
         for (x,p) in row.chunks_exact(4).enumerate() {
             bytes.extend([p[2],p[1],p[0],p[3]]);
-            if p[3] == 0 { mask[y*4+x/8] |= 128 >> (x%8); }
+            if p[3] == 0 { mask[y*stride+x/8] |= 128 >> (x%8); }
         }
     }
     bytes.extend(mask);

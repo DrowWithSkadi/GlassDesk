@@ -97,7 +97,7 @@ const FX = (() => {
       p.seen = false; p.age += dt;
       const h = p.h, n = p.nb;
       if (p.age - (p.sm ?? (p.sm = p.age - p.seed * 0.5)) >= 6) { p.sm = p.age; for (let k = 0; k < n; k++) h[k] = h[k] * 0.96 + ((h[k - 1] ?? h[k]) + (h[k + 1] ?? h[k])) * 0.02; p.dirty = true; }
-      if (!p.cv || p === next || (p.dirty && (id === mine || now - p.brushed < 150) && now - (p.at || 0) > 60)) { p.dirty = false; p.at = now; renderPile(p); }
+      if (!p.cv || p === next || (p.dirty && (p.brushed === now || now - p.brushed < 36 || (id === mine && now - (p.at || 0) > 60)))) { p.dirty = false; p.at = now; renderPile(p); }
       p.a = Math.min(1, p.a + 0.05 * dt);
       if (p.empty) continue;
       ctx.globalAlpha = p.a;
@@ -106,7 +106,7 @@ const FX = (() => {
     }
   }
   // снежинка нарисована один раз, дальше только копируется
-  let dot = null, roll = null;
+  let dot = null, brush = null;
   const spray = [];
   function sprayFrame(dt) {
     for (let i = spray.length-1; i >= 0; i--) {
@@ -120,48 +120,28 @@ const FX = (() => {
     }
     ctx.globalAlpha = 1;
   }
-  function brushSnow(piles, m, now) {
-    if (roll && (now - roll.at > 5000 || !piles.includes(roll.p))) roll = null;
-    if (SM.drag || now - m.mt > 100 || m.mt === m.brushed) return;
-    m.brushed = m.mt;
-    for (const p of piles) {
-      if (m.x < p.r.x || m.x > p.r.x + p.r.w || Math.abs(m.y - surf(p, m.x)) > 19) continue;
-      const k = binOf(p, m.x);
-      if (!roll || roll.p !== p || Math.abs(roll.x - m.x) > 90)
-        roll = { p, x: m.x, mass: 0, angle: 0, at: now, vx:0 };
-      const prev = binOf(p, roll.x);
-      for (let j = Math.max(0, Math.min(k, prev)-2); j <= Math.min(p.nb-1, Math.max(k, prev)+2); j++) {
-        if (p.h[j] > .25 && spray.length < 150) {
-          spray.push({x:p.r.x+(j+.5)*p.r.w/p.nb, y:p.r.y-p.h[j], vx:rnd(-3,3)+clamp(m.vx*.12,-7,7), vy:rnd(-8,-3), age:0,r:rnd(2,5)});
-        }
-        roll.mass = Math.min(324, roll.mass + p.h[j] * .72);
-        p.h[j] = 0;
+  // Sweep a narrow brush along the actual path between two frames.
+  function brushSnow(piles,m,now) {
+    if (SM.drag || now-m.mt>100) { brush=null; return; }
+    if(m.mt===m.brushed)return;
+    m.brushed=m.mt;
+    const a=brush && now-brush.at<100 && Math.hypot(m.x-brush.x,m.y-brush.y)<500 ? brush : m;
+    brush={x:m.x,y:m.y,at:now};
+    const dx=m.x-a.x,dy=m.y-a.y,len=dx*dx+dy*dy;
+    const radius=13;
+    for(const p of piles){
+      const first=binOf(p,Math.min(a.x,m.x)-radius);
+      const last=binOf(p,Math.max(a.x,m.x)+radius);
+      for(let j=first;j<=last;j++){
+        if(p.h[j]<=0)continue;
+        const x=p.r.x+(j+.5)*p.r.w/p.nb, y=surf(p,x);
+        const t=len?clamp(((x-a.x)*dx+(y-a.y)*dy)/len,0,1):0;
+        if(Math.hypot(x-a.x-t*dx,y-a.y-t*dy)>radius)continue;
+        if(p.h[j]>.25 && spray.length<90)
+          spray.push({x,y,vx:rnd(-1,1)+clamp(dx*.1,-5,5),vy:rnd(-3,-1),age:0,r:rnd(1,3)});
+        p.h[j]=0;p.dirty=true;p.brushed=now;
       }
-      roll.angle += (m.x - roll.x) / Math.max(4, Math.sqrt(roll.mass));
-      const elapsed = Math.max(12,now-roll.at);
-      roll.vx = clamp((m.x-roll.x)*33/elapsed,-9,9);
-      roll.x = m.x; roll.at = now;
-      p.dirty = true; p.brushed = now;
-      break;
     }
-  }
-  function drawRoll(now, dt) {
-    if (!roll || !roll.mass) return;
-    const r = Math.sqrt(roll.mass);
-    ctx.save();
-    if (now-roll.at>35 && Math.abs(roll.vx)>.02) {
-      const edge=roll.p.r, next=roll.x+roll.vx*dt;
-      roll.x=clamp(next,edge.x+r,edge.x+edge.w-r);
-      roll.angle+=roll.vx*dt/r;
-      roll.vx=next===roll.x ? roll.vx*Math.pow(.86,dt) : -roll.vx*.22;
-    }
-    ctx.globalAlpha = clamp((5000 - now + roll.at) / 750, 0, 1);
-    ctx.translate(roll.x, surf(roll.p, roll.x) - r);
-    const g = ctx.createRadialGradient(-r*.35,-r*.45,0,0,0,r);
-    g.addColorStop(0,'white'); g.addColorStop(.72,'#eef7ff'); g.addColorStop(1,'#a1bddb');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill();
-    ctx.rotate(roll.angle); ctx.fillStyle = '#acc9de';
-    ctx.beginPath(); ctx.arc(r*.56,0,r*.11,0,Math.PI*2); ctx.fill(); ctx.restore();
   }
   function drawSnow(dt) {
     if (!dot) { dot = document.createElement('canvas'); dot.width = dot.height = 12; const x = dot.getContext('2d'); x.fillStyle = '#fff'; x.arc(6, 6, 5.8, 0, 6.283); x.fill(); }
@@ -177,7 +157,7 @@ const FX = (() => {
     const length2 = dx*dx + dy*dy;
     const fade = Math.pow(.92, dt);
     m.lastImpulse = m.mt; m.px = m.x; m.py = m.y;
-    if (settle) brushSnow(piles, m, now); else roll = null;
+    if (settle) brushSnow(piles, m, now); else brush = null;
     ctx.fillStyle = '#fff';
     for (const f of st.snow) {
       const py = f.y;
@@ -210,7 +190,7 @@ const FX = (() => {
       ctx.drawImage(dot, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
     }
     ctx.globalAlpha = 1;
-    if (settle) { drawPiles(dt); drawRoll(now,dt); sprayFrame(dt); } else spray.length = 0;
+    if (settle) { drawPiles(dt); sprayFrame(dt); } else spray.length = 0;
     if (settle && cfg.snowman !== false) drawSnowman(dt, performance.now());
     else if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); }
   }
@@ -1208,7 +1188,7 @@ const FX = (() => {
     },
     sync(effects) {
       cfg = effects || {};
-      if (!on('snow')) { roll = null; spray.length = 0; st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
+      if (!on('snow')) { brush = null; spray.length = 0; st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
       if (!on('rain')) st.rain = [];
       if (!on('dust')) st.dust = [];
       if (anyOn() && !running && !paused) { running = true; last = 0; requestAnimationFrame(frame); }
