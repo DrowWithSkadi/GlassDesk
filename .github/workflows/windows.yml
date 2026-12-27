@@ -23,3 +23,22 @@ jobs:
           name: GlassDesk-debug
           path: src-tauri/target/debug/glassdesk.exe
           if-no-files-found: error
+  preview:
+    if: github.ref == 'refs/heads/fix/desktop-review' && contains(github.event.head_commit.message, '[preview]')
+    needs: [settings, build]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: GlassDesk-debug
+      - name: Publish standalone Windows preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Rename-Item -LiteralPath glassdesk.exe -NewName GlassDesk-Preview.exe
+          $tag = "desktop-preview-$env:GITHUB_RUN_NUMBER"
+          $hash = (Get-FileHash GlassDesk-Preview.exe -Algorithm SHA256).Hash
+          $notes = "Пробная сборка для Windows x64 без установщика. Перед запуском закройте GlassDesk через трей. Обои и основной курсор меняются в Windows. Автообновление отключено. SHA-256 $hash"
+          gh release create $tag GlassDesk-Preview.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title "GlassDesk · Preview $env:GITHUB_RUN_NUMBER" --notes $notes
