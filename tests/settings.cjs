@@ -1,7 +1,7 @@
 // Actual WebView renderer and real pointer events. Replace only the OS bridge.
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
-const {pathToFileURL}=require('node:url');
+const path=require('node:path');
 (async()=>{
   const browser=await chromium.launch({channel:'msedge'});
   try {
@@ -31,20 +31,38 @@ const {pathToFileURL}=require('node:url');
           wallCatalog:async (topic,page)=>{calls.push(['catalog',topic,page]);return {items:[{id:'abcdef',w:1920,h:1080}],last:45}}
         };
       },preview);
-      await page.goto(pathToFileURL('dist/renderer/settings.html').href);
+      // Same-origin local assets, like Tauri. file: pages taint canvas reads.
+      await page.route('https://glassdesk.test/**',route=>{
+        const file=path.resolve('dist','.'+new URL(route.request().url()).pathname);
+        if(!file.startsWith(path.resolve('dist')+path.sep))return route.abort();
+        return route.fulfill({path:file});
+      });
+      await page.route('https://th.wallhaven.cc/**',r=>r.abort());
+      await page.goto('https://glassdesk.test/renderer/settings.html');
       const click=selector=>page.locator(selector).click();
       const last=()=>page.evaluate(()=>calls.at(-1));
       await click('#editBtn');
       assert.deepEqual(await last(),['edit',true]);
       await click('[data-s="pointer"]');
+      const pointers=await page.locator('[data-pointer] img').evaluateAll(async images=>{
+        const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true});
+        for(const img of images){
+          await img.decode();ctx.clearRect(0,0,32,32);ctx.drawImage(img,0,0,32,32);
+          if(!ctx.getImageData(0,0,32,32).data.some(x=>x))throw Error(img.src);
+        }
+        return images.length;
+      });
+      assert.equal(pointers,35);
       await click('[data-pointer="fluenta"]');
       assert.equal(await page.locator('#pointerApply').isEnabled(),true);
       await click('#pointerApply');
       await page.waitForFunction(()=>calls.some(c=>c[0]==='cursor'));
       assert.deepEqual(await last(),['cursor','fluenta',4096,true]);
       await click('[data-s="topbar"]');
+      await click('[data-quick="tray"]');
+      assert.deepEqual(await last(),['set',{bar:{quick:['search','tasks','tray']}}]);
       await click('[data-quick="lib"]');
-      assert.deepEqual(await last(),['set',{bar:{quick:['search','tasks','lib']}}]);
+      assert.deepEqual(await last(),['set',{bar:{quick:['search','tasks','tray','lib']}}]);
       await click('[data-s="themes"]');
       await click('[data-scene="koi"]');
       await click('[data-style="graphite"]');

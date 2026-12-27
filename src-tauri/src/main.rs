@@ -1104,7 +1104,7 @@ async fn wall_catalog(topic: String, page: u32) -> Result<Value, String> {
             other => other,
         };
         let topic: String = topic.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'%' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-        let url = format!("https://wallhaven.cc/api/v1/search?q={topic}&categories=110&purity=100&atleast=1920x1080&ratios=landscape&sorting=toplist&page={page}");
+        let url = format!("https://wallhaven.cc/api/v1/search?q={topic}&categories=110&purity=100&atleast=1920x1080&ratios=landscape&sorting=favorites&page={page}");
         let bytes = curl(&["-q","-fsS","--max-time","18","--max-filesize","1048576",&url]).ok_or("Wallhaven unavailable")?;
         let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Bad response")?;
         let mut items = Vec::new();
