@@ -169,6 +169,17 @@ fn load_cfg(data: &Path, wa: (i64, i64, i64, i64)) -> (Value, bool) {
                 let _ = std::fs::remove_file(data.join("apps.json"));
                 d["schema"] = json!(7);
             }
+            if d["schema"].as_i64().unwrap_or(1) < 8 {
+                if let Some(keys) = d["bar"]["quick"].as_array_mut() {
+                    if !keys.contains(&json!("tray")) { keys.insert(0,json!("tray")); }
+                }
+                if matches!(d["pointerPack"].as_str(), Some("frost"|"plum"|"lime"|"ink"|"pearl"|"ember"|"pastel"|"pixel"|"halo"|"aqua"|"quill"|"bolt"|"enamel"|"moss"|"coral")) {
+                    d["pointerPack"] = json!("system");
+                    d["globalPointer"] = json!(false);
+                }
+                if matches!(d["iconPack"].as_str(),Some("noir"|"ice"|"pop")) { d["iconPack"]=json!("original"); }
+                d["schema"] = json!(8);
+            }
             (d, false)
         }
         None => (d, true),
@@ -444,6 +455,18 @@ fn sys_do(app: AppHandle, action: String) {
         }
         "alarm" => { let _ = app.emit_to("desktop", "alarm:stop", ()); }
         "start" => sys::win_key(None),
+        "tray" => {
+            *s.peek.lock().unwrap() = Some(Instant::now());
+            win::taskbar(true);
+            std::thread::spawn(|| {
+                win::com_init();
+                std::thread::sleep(Duration::from_millis(180));
+                if !win::expand_tray().unwrap_or(false) { sys::win_key(Some(0x42)); }
+            });
+        }
+        "manager" => { win::shell_open("taskmgr.exe"); }
+        "clipboard" => sys::win_key(Some(0x56)),
+        "run" => sys::win_key(Some(0x52)),
         "tasks" => sys::win_key(Some(0x09)),
         "search" => sys::win_key(Some(0x53)),
         "explore" => sys::win_key(Some(0x45)),
@@ -1070,7 +1093,7 @@ fn apps_context(app: AppHandle, window: WebviewWindow, id: String) {
 fn launch_app(app_v: Value) { launch_app_value(&app_v); }
 #[tauri::command]
 async fn wall_catalog(topic: String, page: u32) -> Result<Value, String> {
-    if !matches!(topic.as_str(), "mist"|"moonlight"|"cozy"|"rain"|"koi"|"sakura"|"landscape"|"mountains"|"cityscape"|"minimalism"|"space"|"ocean"|"forest"|"cars"|"architecture"|"Japan") || !(1..=1000).contains(&page) {
+    if topic.len()>160 || !topic.chars().all(|c| c.is_alphanumeric() || matches!(c,' '|'-'|'_')) || !(1..=1000).contains(&page) {
         return Err("Invalid selection".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -1080,7 +1103,8 @@ async fn wall_catalog(topic: String, page: u32) -> Result<Value, String> {
             "sakura" => "cherry%20blossom",
             other => other,
         };
-        let url = format!("https://wallhaven.cc/api/v1/search?q={topic}&categories=100&purity=100&atleast=1920x1080&ratios=landscape&sorting=toplist&page={page}");
+        let topic: String = topic.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'%' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let url = format!("https://wallhaven.cc/api/v1/search?q={topic}&categories=110&purity=100&atleast=1920x1080&ratios=landscape&sorting=toplist&page={page}");
         let bytes = curl(&["-q","-fsS","--max-time","18","--max-filesize","1048576",&url]).ok_or("Wallhaven unavailable")?;
         let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Bad response")?;
         let mut items = Vec::new();

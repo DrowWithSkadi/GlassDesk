@@ -82,3 +82,6 @@ button { font-family: inherit; }
 .lens-edge .g-shine::before { opacity: .35; }
 .g-svg { position: absolute; width: 0; height: 0; pointer-events: none; overflow: hidden; }
 .li { flex: none; display: block; }
+
+.galleryGlyph {display:block;width:100%;height:100%;object-fit:contain}
+.it .ic > *, .lb-list .a > img,.lb-list .a > svg,.app-big > img,.app-big > svg,[data-mini] > img,[data-mini] > svg,.a[data-id] > img,.a[data-id] > svg,.sheet > *, .glyphs > button > *, .sampleDock > *, .im > * {filter:var(--iconTone,none) drop-shadow(0 2px 3px #0002)!important}

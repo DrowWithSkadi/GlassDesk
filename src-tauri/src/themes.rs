@@ -21,7 +21,7 @@ pub async fn theme_set(app: AppHandle, scene: String, pack: String) -> Result<()
         }
         (original.clone(), old.clone())
     } else {
-        if !matches!(scene.as_str(), "woods" | "koi") || !matches!(pack.as_str(), "graphite" | "crystal" | "wall") {
+        if !matches!(scene.as_str(), "woods" | "koi" | "cat" | "bloom" | "surf") || !matches!(pack.as_str(), "graphite" | "crystal" | "wall" | "night" | "smoke" | "solar" | "lucide" | "pixelarticons" | "fluent") {
             return Err("Неизвестная тема".into());
         }
         let dir = s.data.join("wall");
@@ -31,7 +31,7 @@ pub async fn theme_set(app: AppHandle, scene: String, pack: String) -> Result<()
             let asset = app.asset_resolver().get(format!("assets/{scene}.png")).ok_or("Фон не найден")?;
             std::fs::write(&dst, asset.bytes()).map_err(|e| e.to_string())?;
         }
-        let accent = if scene == "woods" { "sage" } else { "ice" };
+        let accent = if scene == "woods" || scene == "cat" { "sage" } else { "ice" };
         let mut next = before.clone();
         next["wallpaper"] = json!({"mode":"file","file":dst});
         if pack != "wall" {

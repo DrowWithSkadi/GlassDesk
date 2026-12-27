@@ -105,7 +105,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
     items.push(json!({ "id": "wset", "name": "Параметры Windows", "path": "ms-settings:", "builtin": "wsettings" }));
     items.push(json!({ "id": "gd", "name": "GlassDesk", "builtin": "settings" }));
     json!({
-        "schema": 7,
+        "schema": 8,
         "widgets": [
             { "id": uid("w"), "type": "calendar", "size": "large", "x": l, "y": t + h + GAP, "opts": {} },
             { "id": uid("w"), "type": "photo", "size": "medium", "x": l, "y": t + h + GAP + 364 + GAP, "opts": { "files": [] } },
@@ -127,7 +127,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
         "look": { "accent": "ice" },
         "iconPack": "original", "pointerPack": "system", "customIcons": {},
         "dockAnimation": true, "dockPreview": true, "widgetOpacity": 100, "dockOpacity": 100,
-        "bar": { "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false, "quick":["search","tasks"] },
+        "bar": { "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false, "quick":["tray","search","tasks","manager"] },
         "system": { "hideTaskbar": false, "autostart": !cfg!(debug_assertions), "autoUpdate": !cfg!(debug_assertions), "updateRepo": "DrowWithSkadi/GlassDesk" },
         "weather": { "city": "Йыхви", "name": "Йыхви", "lat": 59.3592, "lon": 27.4211 }
     })

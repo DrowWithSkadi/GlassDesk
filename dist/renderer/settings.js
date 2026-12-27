@@ -127,10 +127,10 @@ View.glass = () => `<h2>Стекло и цвет</h2>
 /* ---------- Обои ---------- */
 View.pointer = () => `<h2>Курсоры</h2><p class="note">Основная стрелка Windows, пока работает GlassDesk. Выбери рисунок, затем нажми «Применить». Текст, ссылки и изменение размера сохраняют свои указатели.</p>
   <div class="row"><button id="pointerReset" class="btn">Вернуть Windows</button><span class="g" id="pointerStatus" role="status"></span><button class="btn pri" id="pointerApply" disabled>Применить</button></div>
-  <p class="note">Первые шесть рисунков — Zen Cursors · MIT</p><div class="choice-grid">${Object.entries({...GD.zen,...GD.pointers}).map(([id,[label]])=>`<button class="choice" data-pointer="${id}" aria-pressed="${GD.cfg.globalPointer && GD.cfg.pointerPack===id ? 'true':'false'}"><img width="44" height="44" src="${GD.pointerURL(id)}">${label}</button>`).join('')}</div>`;
+  <p class="note">Zen · Pixelarticons · Lucide · Solar · Fluent. У декоративных значков точка нажатия в центре.</p><div class="choice-grid">${Object.entries(GD.cursors).map(([id,[label]])=>`<button class="choice" data-pointer="${id}" aria-pressed="${GD.cfg.globalPointer && GD.cfg.pointerPack===id ? 'true':'false'}"><img width="44" height="44" src="${GD.pointerURL(id)}">${label}</button>`).join('')}</div>`;
 View.packs = () => `<h2>Иконки</h2>${Themes.packs()}
   <p class="note">Для приложений без рисунка в наборе сохраняется их родной значок.</p><h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
-    `<div style="display:flex;gap:8px"><div class="im" style="width:36px;height:36px">${GD.dockIcon(it)}</div><button class="btn" data-icon="${i}">Выбрать</button>${GD.cfg.customIcons?.[it.id] ? '<button class="btn" data-original="'+i+'">Сбросить</button>' : ''}</div>`)).join('')}</div><p class="note" id="iconError"></p>`;
+    `<div style="display:flex;gap:8px"><div class="im" style="width:36px;height:36px">${GD.dockIcon(it)}</div><button class="btn" data-browse="${i}">Галерея</button><button class="btn" data-icon="${i}">Файл</button>${GD.cfg.customIcons?.[it.id] ? '<button class="btn" data-original="'+i+'">Сбросить</button>' : ''}</div>`)).join('')}</div><p class="note" id="iconError"></p>`;
 function chooseIcon(id) {
   const file = document.createElement('input');
   file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp,image/x-icon';
@@ -151,7 +151,7 @@ View.wallpaper = () => {
   const w = GD.state.wallpaper || {};
   return `<h2>Обои</h2><div class="stage cur"><div class="w"></div><div class="btns"><button class="btn pri" data-act="wallFile">Выбрать картинку</button><button class="btn" data-act="wallSystem">Взять из Windows</button></div></div>
   <p class="note">Сейчас: ${w.mode === 'file' ? 'своя картинка' : 'обои Windows'}.</p>
-<h3>Wallhaven · от Full HD</h3><div id="wallTopics" class="topic-list"></div><div id="walls" class="walls"></div><div class="row"><button id="prevWalls" class="btn">Назад</button><span class="g" id="wallInfo" aria-live="polite"></span><button id="nextWalls" class="btn">Ещё варианты</button></div>
+<h3>Wallhaven · от Full HD</h3><form id="wallSearch" class="topic-list"><input type="text" aria-label="Поиск обоев" placeholder="Например, dark ocean" maxlength="48" style="flex:1"><button class="btn">Найти</button></form><div id="wallTopics" class="topic-list"></div><div id="walls" class="walls"></div><div class="row"><button id="prevWalls" class="btn">Назад</button><span class="g" id="wallInfo" aria-live="polite"></span><input type="number" id="wallPage" min="1" aria-label="Страница" style="width:76px"><button class="btn" id="jumpWalls">Перейти</button><button id="nextWalls" class="btn">Ещё варианты</button></div>
   <h3>Если картинка в стекле не совпадает с обоями</h3><div class="box">${row('Выровнять обои', '<button class="btn" data-act="wallFit">Выровнять</button>', 'Поставит обои Windows в режим «Заполнение»')}</div>`;
 };
 
@@ -253,7 +253,7 @@ function go(s, find) {
   }
 }
 // страница перерисовывается, только если поменялся состав (виджеты, программы, обои), а не от каждого ползунка
-const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
+const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
   const main = $('#main'), open = !!$('details[open]', main);
@@ -309,7 +309,7 @@ function bind(root) {
     cursorChoice=b.dataset.pointer;
     for(const n of root.querySelectorAll('[data-pointer]')) n.setAttribute('aria-pressed',String(n===b));
     $('#pointerApply',root).disabled=false;
-    $('#pointerStatus',root).textContent=(GD.zen[cursorChoice] || GD.pointers[cursorChoice])[0];
+    $('#pointerStatus',root).textContent=GD.cursors[cursorChoice][0];
   });
   async function applyPointer(name) {
     const status=$('#pointerStatus',root);
@@ -318,16 +318,24 @@ function bind(root) {
       if(name!=='system'){
         const img=new Image(); img.src=GD.pointerURL(name); await img.decode();
         const c=document.createElement('canvas'); c.width=c.height=32;
-        const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+        const ctx=c.getContext('2d'); ctx.drawImage(img,0,0,32,32);
         pixels=Array.from(ctx.getImageData(0,0,32,32).data);
       }
-      await api.pointerSet(name,pixels,GD.zen[name]?.slice(2) || [3,2]);
+      await api.pointerSet(name,pixels,GD.cursors[name]?.slice(2) || [3,2]);
       if (cur==='pointer') render();
     } catch { status.textContent='Ошибка применения курсора'; }
   }
   on('#pointerApply',()=>applyPointer(cursorChoice));
   on('#pointerReset',()=>applyPointer('system'));
   on('[data-pack]', b => api.setConfig({iconPack:b.dataset.pack}));
+  on('[data-browse]', b=>Themes.choose(root,GD.cfg.dock.items[b.dataset.browse].id));
+  on('#toneOff',()=>{GD.tint('');api.setConfig({iconTint:''})});
+  const tint=root.querySelector('#iconTint');
+  if(tint){
+    tint.oninput=()=>GD.tint(tint.value);
+    tint.onchange=()=>api.setConfig({iconTint:tint.value});
+    on('#toneOn',()=>api.setConfig({iconTint:tint.value}));
+  }
   on('[data-icon]', b => chooseIcon(GD.cfg.dock.items[b.dataset.icon].id));
   on('[data-original]', b => api.setConfig({customIcons:{[GD.cfg.dock.items[b.dataset.original].id]:null}}));
   Themes.bind(root);

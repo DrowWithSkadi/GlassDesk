@@ -26,88 +26,77 @@ GD.init = async function () {
 GD.ACCENTS = { sage: ['Шалфей', '197, 211, 172'], ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
 
 GD.actions = {
+  tray:['Скрытые значки Windows','chev'], manager:['Диспетчер задач','bar'],clipboard:['История буфера обмена','folder'],run:['Выполнить','sidebar'],
   search:['Поиск Windows','search'], tasks:['Все окна','widgets'],lib:['Приложения','packs'],
   explore:['Проводник','folder'],desktop:['Рабочий стол','home'],start:['Пуск','sidebar']
 };
 GD.quick = () => [...new Set((GD.cfg.bar?.quick || []).filter(id=>Object.hasOwn(GD.actions,id)))];
-GD.pointers = {
-  frost:['Льдина','#defaff','#174463','M3 2L8 27 13 18 25 15Z','M3 2L13 18'],
-  plum:['Слива','#312844','#f3e7ff','M3 2L4 25 10 19 15 29 20 26 15 17 25 16Z'],
-  lime:['Оригами','#dcff8c','#203428','M3 2L9 27 14 15 29 11Z','M3 2L14 15'],
-  ink:['Тушь','#15161c','#fff','M3 2Q5 18 2 26Q12 15 26 15Q13 11 3 2Z'],
-  pearl:['Жемчуг','#fff','#596276','M3 2L6 21Q8 25 11 21L15 16 22 15Q26 14 22 11Z','M18 23a4 4 0 1 0 8 0a4 4 0 1 0-8 0'],
-  ember:['Искра','#ffbc80','#542732','M3 2L10 24 13 16 23 14Z','M23 18V28M18 23H28'],
-  pastel:['Лепесток','#ffa6cd','#602a51','M3 2Q29 4 22 17Q9 30 3 2Z','M4 3L24 25'],
-  pixel:['Пиксель','#fff','#222541','M3 2H7V6H11V10H15V14H19V18H12V22H8V26H3Z'],
-  halo:['Орбита','#151c30','#90f4fa','M3 2L5 17 16 7Z','M8 16A9 9 0 1 0 16 8'],
-  aqua:['Манта','#65eddd','#123842','M3 2Q8 19 5 26L14 15 26 12Q18 7 3 2Z','M13 14Q16 21 24 24'],
-  quill:['Перо','#d7caff','#423568','M3 2Q4 19 17 19L13 13 21 16Q20 4 3 2Z','M4 3L25 25'],
-  bolt:['Молния','#ffe274','#432728','M3 2L6 20 11 16 16 29 17 13 23 14Z'],
-  enamel:['Эмаль','#0663bd','#f2faff','M3 2L6 26 12 20 19 27 24 22 17 15 26 12Z','M7 8L10 15'],
-  moss:['Росток','#c1ef94','#1f402d','M3 2Q26 3 18 17Q6 24 3 2Z','M4 3L23 25M18 19Q28 20 27 13Q21 12 18 19'],
-  coral:['Стрела','#ff806f','#4d2536','M3 2L9 24 12 14 22 10Z','M12 14L23 26M18 14L26 22']
-};
 GD.zen = {
   zen:['Zen','default',11,8], mirror:['Зеркало','right_ptr',21,8],
   hand:['Указатель','pointer',13,9], write:['Карандаш','pencil',6,25],
   palm:['Ладонь','openhand',16,16], focus:['Прицел','crosshair',16,16]
 };
-GD.pointerURL = name => {
-  if(Object.hasOwn(GD.zen,name)) return '../assets/zen/'+GD.zen[name][1]+'.svg';
-  const p=GD.pointers[name]; if (!p) return '';
-  const [,fill,line,shape,detail='']=p;
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><g stroke="'+line+'" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path fill="'+fill+'" d="'+shape+'"/><path fill="none" stroke-width="1.4" d="'+detail+'"/></g></svg>';
-  return 'data:image/svg+xml,'+encodeURIComponent(svg);
-};
-// Each entry has a filled silhouette, internal cuts, and its own accent.
-const dockArt = {
-  files:['M3 9Q3 6 6 6H13L16 10H26Q29 10 29 13V24Q29 27 26 27H6Q3 27 3 24Z','M4 13H28','#ffca68'],
-  library:['M4 4H13V13H4ZM19 4H28V13H19ZM4 19H13V28H4ZM19 19H28V28H19Z','','#bdaaff'],
-  wsettings:['M4 7H28V11H4ZM4 21H28V25H4ZM8 4H13V14H8ZM19 18H24V28H19Z','M10 8V10M21 22V24','#b2c7d9'],
-  settings:['M2 25L12 6 17 15 21 9 30 25Z','M8 24L13 16 17 22 21 18 25 24','#81cbff'],
-  trash:['M7 10H25L23 28H9ZM5 6H27V7H5ZM13 3H19V5H13Z','M13 14V23M19 14V23','#b6c1ce'],
-  browser:['M16 3A13 13 0 1 1 15.99 3Z','M16 3C7 8 7 24 16 29C25 24 25 8 16 3M4 16H28M6 9H26M6 23H26','#78baff'],
-  telegram:['M2 15L29 4 24 28 15 21 10 25 10 18Z','M10 18L23 10 15 21','#74d6ff'],
-  steam:['M4 14L10 17 16 11A7 7 0 1 1 23 18L15 25Q9 30 6 22L3 20Z','M19 11A4 4 0 1 0 27 11A4 4 0 1 0 19 11M5 18L12 21','#84a4ff'],
-  discord:['M3 23Q3 14 8 7L13 6 14 9H18L19 6 24 7Q29 14 29 23L23 26 20 23H12L9 26Z','M11 16V18M21 16V18M11 22Q16 24 21 22','#a99dff'],
-  spotify:['M3 16A13 13 0 1 0 29 16A13 13 0 1 0 3 16Z','M7 11Q16 8 25 13M8 16Q16 13 24 18M10 21Q16 19 22 23','#77e8a4'],
-  code:['M3 9L6 6 14 12 23 3 29 6V26L23 29 14 20 6 26 3 23 10 16Z','M21 12L17 16 21 20Z','#5fbfff'],
-  ai:['M16 2Q17 15 30 16Q17 17 16 30Q15 17 2 16Q15 15 16 2Z','M23 5H29M26 2V8','#f4bdff'],
-  music:['M11 7L27 4V22A5 4 0 1 1 24 18V10L14 12V25A5 4 0 1 1 11 21Z','','#ff858f']
-};
+GD.gallery = {night:'Полночь',smoke:'Дымчатое стекло',solar:'Дуэт',lucide:'Линия',pixelarticons:'Пиксель',fluent:'Объекты',graphite:'Графит',crystal:'Кристалл'};
+GD.cursors = {...GD.zen};
+for (const [lib,entries] of Object.entries({
+  pixelarticons:[['Пиксель',8,5],['Рука',12,4],['Меч',27,4],['Перо',5,27],['Звезда']],
+  lucide:[['Контур',4,4],['Навигатор',29,3],['Север',16,3],['Мишень'],['Перо',4,28]],
+  solar:[['Мята',5,5],['Щелчок',5,5],['Кнопка'],['Компас']],
+  fluent:['Сакура','Бабочка','Перо','Волшебство','Чёрный кот','Луна','Тюльпан','Клён','Сердце','Снежинка','Кольцо','Солнце','Комета','Единорог','Радуга'].map(n=>[n])
+})) entries.forEach(([label,x=16,y=16],i)=>{
+  GD.cursors[lib+String.fromCharCode(97+i)]=[label,lib+'-'+(16+i),x,y];
+});
+GD.pointerURL = name => Object.hasOwn(GD.cursors,name)
+  ? '../assets/'+(Object.hasOwn(GD.zen,name)?'zen':'gallery')+'/'+GD.cursors[name][1]+'.svg':'';
 GD.sprite = (pack,i) => {
-  const metal=pack==='graphite', d=metal?964:954;
-  const x=(metal?[22,325,634,942]:[16,322,628,937])[i%4];
-  const y=(metal?[35,337,643,940]:[29,332,629,927])[Math.floor(i/4)];
-  return '<span class="crystal-icon '+pack+'" style="background-position:'+x/d*100+'% '+y/d*100+'%"></span>';
+  const layout={
+    night:[284,[45,338,631,925],[62,352,643,932]],
+    smoke:[288,[21,325,627,935],[48,346,649,947]],
+    graphite:[290,[22,325,634,942],[35,337,643,940]],
+    crystal:[300,[16,322,628,937],[29,332,629,927]]
+  }[pack];
+  if(!layout)return '<img class="galleryGlyph" draggable="false" alt="" src="../assets/gallery/'+pack+'-'+i+'.svg">';
+  const [size,x,y]=layout,d=1254-size;
+  return '<span class="crystal-icon '+pack+'" style="background-image:url(../assets/'+pack+'.png);background-size:'+125400/size+'%;background-position:'+x[i%4]/d*100+'% '+y[Math.floor(i/4)]/d*100+'%"></span>';
+};
+GD.tint = color => {
+  const root=document.documentElement;
+  if(!/^#[a-f0-9]{6}$/i.test(color)){root.style.removeProperty('--iconTone');return}
+  let filter=document.getElementById('gdTone');
+  if(!filter){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.style.cssText='position:absolute;width:0;height:0;pointer-events:none';
+    svg.innerHTML='<filter id="gdTone" color-interpolation-filters="sRGB"><feColorMatrix type="matrix"/></filter>';
+    document.body.append(svg); filter=svg.firstChild;
+  }
+  const channels=color.slice(1).match(/../g).map(h=>parseInt(h,16)/255);
+  filter.firstChild.setAttribute('values',channels.map(c=>[.24,.75,.1].map(l=>l*(.27+c*.86)).join(' ')+' 0 '+c*.12).join(' ')+' 0 0 0 1 0');
+  root.style.setProperty('--iconTone','url(#gdTone)');
 };
 GD.art = (it,pack) => {
-  const match=Object.keys(dockArt).find(k=>k===it.builtin) ||
+  const match=it.builtin ||
     [['telegram','telegram'],['discord','discord'],['steam','steam'],['spotify','spotify'],['code|studio','code'],['chrome|edge|firefox|opera|браузер','browser'],['chatgpt|claude|copilot|gemini','ai'],['music|музык','music']].find(([pattern])=>new RegExp(pattern,'i').test(it.name||''))?.[1];
-  if (pack==='graphite'||pack==='crystal') {
+  if (Object.hasOwn(GD.gallery,pack)) {
     const extra = [['clock','clock|часы'],['camera','camera|камера'],['heart','favorites|избранное']]
       .find(([id,re])=>it.builtin===id || new RegExp(re,'i').test(it.name||''))?.[0];
     const index=['library','files','wsettings','settings','trash','browser','telegram','steam','discord','spotify','code','ai','music','clock','camera','heart'].indexOf(match||extra);
     return index<0 ? null : GD.sprite(pack,index);
   }
-  if (!match) return null;
-  const [outline,cut,color]=dockArt[match];
-  const wire=pack==='ice', paper=pack==='pop';
-  const ink=wire?'#ecfaff':paper?color:'#f9f8ee';
-  return `<svg data-theme="${pack}" viewBox="0 0 32 32" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    ${paper?'<path d="'+outline+'" fill="#131628" transform="translate(0 1.7)"/>':''}
-    <path d="${outline}" stroke="${ink}" stroke-width="${wire?1.8:1}" fill="${wire?'#12273e99':ink}"/>
-    <path d="${cut}" stroke="${wire?color:'#212432'}" stroke-width="${wire?1.5:2.1}"/>
-  </svg>`;
+  return null;
 };
 GD.dockIcon = (it, pack = GD.cfg.iconPack) => {
   const custom = GD.cfg.customIcons?.[it.id];
+  if(typeof custom==='string' && custom.startsWith('gallery:')){
+    const [,set,num]=custom.split(':');
+    if(Object.hasOwn(GD.gallery,set)&&Number.isInteger(+num)&&+num>=0&&+num<16)return GD.sprite(set,+num);
+  }
   if (custom) return '<img draggable="false" alt="" src="' + GD.esc(custom) + '">';
   const original = it.icon ? '<img draggable="false" alt="" src="' + GD.esc(it.icon) + '">' : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
-  if (!['graphite','crystal','ice','noir','pop'].includes(pack)) return original;
+  if (!Object.hasOwn(GD.gallery,pack)) return original;
   return GD.art(it,pack) || original;
 };
 GD.applyVars = function () {
+  GD.tint(GD.cfg.iconTint);
   const g = GD.cfg.glass, r = document.documentElement;
   r.style.setProperty('--widget-opacity', (GD.cfg.widgetOpacity ?? 100) / 100);
   r.style.setProperty('--dock-opacity', (GD.cfg.dockOpacity ?? 100) / 100);

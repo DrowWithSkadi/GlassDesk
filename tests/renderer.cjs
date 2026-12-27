@@ -25,12 +25,12 @@ for (const name of ['effects','walls','common','icons','themes','settings']) {
   run(src);
 }
 assert.equal(run('typeof Walls.bind'),'function');
-run("GD.cfg = {dock:{items:[{id:'p',builtin:'settings',name:'Test'}],size:54,magnify:1.4},bar:{},iconPack:'ice',pointerPack:'lime'}; GD.state={}");
-assert.match(run('View.dock()'),/data-theme="ice"/);
+run("GD.cfg = {dock:{items:[{id:'p',builtin:'settings',name:'Test'}],size:54,magnify:1.4},bar:{},iconPack:'night',pointerPack:'lime'}; GD.state={}");
+assert.match(run('View.dock()'),/crystal-icon night/);
 assert.match(run('View.topbar()'),/data-quick="tasks"/);
-assert.equal(run('Object.keys(GD.pointers).length'),15);
+assert.equal(run('Object.keys(GD.cursors).length'),35);
 assert.match(run('View.packs()'),/data-icon="0"/);
-assert.match(run('View.pointer()'),/data:image\/svg/);
+assert.match(run('View.pointer()'),/cherry|fluenta/);
 assert.match(run('View.wallpaper()'),/id="walls"/);
 run("GD.cfg.customIcons={p:'data:image/png;base64,abc'}");
 assert.match(run('View.dock()'),/base64,abc/);
@@ -63,9 +63,6 @@ assert.equal(fx._st().piles.size,0);
 
 run("GD.cfg.bar.quick=['search','tasks','tasks','unknown']");
 assert.equal(run('GD.quick().join(",")'),'search,tasks');
-assert.equal(run('new Set(Object.values(GD.pointers).map(p=>p[3])).size'),15);
-assert.equal(run('Object.keys(dockArt).length'),13);
-for(const theme of ['ice','noir','pop']) {
-  assert.ok(run('Object.keys(dockArt).every(builtin=>GD.art({builtin},"'+theme+'").includes("<svg"))'));
-}
-assert.match(run("GD.dockIcon({name:'Other',icon:'own.png'},'pop')"),/own.png/);
+assert.equal(run('Object.keys(GD.gallery).length'),8);
+for(const url of run("Object.keys(GD.cursors).map(GD.pointerURL)"))assert.ok(fs.existsSync(dir+url),url);
+assert.match(run("GD.dockIcon({name:'Other',icon:'own.png'},'night')"),/own.png/);

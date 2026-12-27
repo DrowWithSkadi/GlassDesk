@@ -286,6 +286,7 @@
         const b=document.createElement('button'), [label,icon]=GD.actions[id];
         b.title=label; b.className='b'; b.setAttribute('aria-label',label);
         b.innerHTML=ln(icon,17);
+        if(id==='tray')b.querySelector('svg').style.transform='rotate(-90deg)';
         b.onclick=()=>{panel(null);api.sysDo(id)};
         return b;
       }));

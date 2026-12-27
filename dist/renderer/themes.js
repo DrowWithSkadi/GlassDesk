@@ -1,18 +1,21 @@
 const Themes = (() => {
-  const scenes = {woods:['Тихий лес','Шалфей','graphite'],koi:['Лунный пруд','Лёд','crystal']};
-  const sets = {graphite:'Графит',crystal:'Кристалл'};
+  const scenes = {bloom:['Лунный ирис','Лёд','night'],surf:['Чёрный берег','Лёд','smoke'],cat:['Лесной дух','Шалфей','solar'],woods:['Тихий лес','Шалфей','graphite'],koi:['Лунный пруд','Лёд','crystal']};
+  const sets = GD.gallery;
   let scene, pack, undo=false, busy=false, message='';
   const samples = (key,indices) => indices.map(i=>GD.sprite(key,i)).join('');
   const all = Array.from({length:16},(_,i)=>i);
   function packs(){
-    return `<div class="collection">${Object.entries(sets).map(([key,title])=>
+    return `<div class="editionActions"><div><b>Общий оттенок</b><small>Док и библиотека GlassDesk</small></div>
+      <input id="iconTint" aria-label="Цвет всех значков" type="color" value="${/^#[a-f0-9]{6}$/i.test(GD.cfg.iconTint)?GD.cfg.iconTint:'#a2b9ec'}">
+      <button class="btn" id="toneOn">Тонировать</button><button class="btn" id="toneOff">Без тонировки</button></div>
+      <div class="collection">${Object.entries(sets).map(([key,title])=>
       `<button class="edition" data-pack="${key}" aria-pressed="${GD.cfg.iconPack===key}">
         <div class="sheet">${samples(key,all)}</div><b>${title}</b><small>16 иконок</small>
       </button>`).join('')}</div>
       <button class="btn" data-pack="original">Вернуть оригинальные иконки</button>`;
   }
   function view(){
-    scene ||= GD.cfg.wallpaper?.file?.endsWith('theme-koi.png')?'koi':'woods';
+    scene ||= Object.keys(scenes).find(id=>GD.cfg.wallpaper?.file?.endsWith('theme-'+id+'.png'))||'bloom';
     pack ||= (Object.hasOwn(sets,GD.cfg.iconPack) ? GD.cfg.iconPack : scenes[scene][2]);
     const items = GD.cfg.dock.items.slice(0,9);
     const dock = items.length ? items.map(it=>'<div>'+GD.dockIcon(it,pack)+'</div>').join('') :
@@ -67,5 +70,18 @@ const Themes = (() => {
       if(cur==='themes')render();
     };
   }
-  return {view,bind,packs};
+  function choose(root,id){
+    const dialog=document.createElement('dialog');
+    dialog.className='iconShelf';
+    dialog.innerHTML='<form method="dialog"><button class="btn">Закрыть</button></form>'+
+      Object.entries(sets).map(([k,title])=>'<h3>'+title+'</h3><div class="glyphs">'+all.map(i=>
+        '<button aria-label="'+title+' '+(i+1)+'" data-pick="gallery:'+k+':'+i+'">'+GD.sprite(k,i)+'</button>').join('')+'</div>').join('');
+    dialog.onclick=e=>{
+      const pick=e.target.closest('[data-pick]');
+      if(pick){dialog.close();api.setConfig({customIcons:{[id]:pick.dataset.pick}})}
+    };
+    dialog.onclose=()=>dialog.remove();
+    root.append(dialog);dialog.showModal();
+  }
+  return {view,bind,packs,choose};
 })();

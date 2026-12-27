@@ -243,3 +243,13 @@ summary:hover { color: var(--fg); }
 .sheet .crystal-icon {aspect-ratio:1;height:auto}
 #atelier [role=status] {color:var(--accent);font-size:13px}
 @media(max-width:680px){.editionActions{flex-wrap:wrap}.editionActions>div{flex-basis:100%}}
+
+.sheet .galleryGlyph {aspect-ratio:1;height:auto}
+.iconShelf {background:#171c21;color:white;border:1px solid #ffffff24;border-radius:20px;padding:22px;width:min(620px,90vw);max-height:80vh}
+.iconShelf::backdrop {background:#0008;backdrop-filter:blur(8px)}
+.iconShelf form {position:sticky;top:0;float:right}
+.glyphs {display:grid;grid-template-columns:repeat(8,1fr);gap:6px;clear:both}
+.glyphs button {aspect-ratio:1;background:var(--s1);border:0;border-radius:10px;padding:10%}
+.glyphs button:hover {background:#ffffff30}
+#iconTint {width:48px;height:34px;background:none;border:0;cursor:pointer}
+.choice img {filter:drop-shadow(0 1px 2px #000b)}
