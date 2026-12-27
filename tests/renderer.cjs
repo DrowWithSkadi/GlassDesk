@@ -60,3 +60,12 @@ events.mouseleave();
 assert.equal(style.transform,'translateX(-50%)');
 fx.sync({snow:false});
 assert.equal(fx._st().piles.size,0);
+
+run("GD.cfg.bar.quick=['search','tasks','tasks','unknown']");
+assert.equal(run('GD.quick().join(",")'),'search,tasks');
+assert.equal(run('new Set(Object.values(GD.pointers).map(p=>p[3])).size'),15);
+assert.equal(run('Object.keys(dockArt).length'),13);
+for(const theme of ['ice','noir','pop']) {
+  assert.ok(run('Object.keys(dockArt).every(builtin=>GD.art({builtin},"'+theme+'").includes("<svg"))'));
+}
+assert.match(run("GD.dockIcon({name:'Other',icon:'own.png'},'pop')"),/own.png/);

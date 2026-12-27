@@ -261,6 +261,11 @@ function render(anim) {
   GD.glassEls = GD.glassEls.filter((g) => !main.contains(g.el));
   main.innerHTML = `<div class="sec${anim ? ' in' : ''}">${View[cur]()}</div>`;
   if (!anim && open && $('details', main)) $('details', main).open = true;
+  if (GD.state.preview) {
+    for(const input of $('[data-k="system.autostart"],[data-act="uninstall"],[data-act="check"]',main)) {
+      input.disabled=true; input.title='Недоступно в тестовой версии';
+    }
+  }
   shown = shape(); bind(main);
   if (cur === 'glass') setupPreview(); if (cur === 'dock') setupBar(); if (cur === 'effects') setupSnowball();
   requestAnimationFrame(() => GD.updateGlass());

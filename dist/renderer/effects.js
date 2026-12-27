@@ -121,14 +121,14 @@ const FX = (() => {
     ctx.globalAlpha = 1;
   }
   function brushSnow(piles, m, now) {
-    if (roll && (now - roll.at > 850 || !piles.includes(roll.p))) roll = null;
+    if (roll && (now - roll.at > 5000 || !piles.includes(roll.p))) roll = null;
     if (SM.drag || now - m.mt > 100 || m.mt === m.brushed) return;
     m.brushed = m.mt;
     for (const p of piles) {
       if (m.x < p.r.x || m.x > p.r.x + p.r.w || Math.abs(m.y - surf(p, m.x)) > 19) continue;
       const k = binOf(p, m.x);
       if (!roll || roll.p !== p || Math.abs(roll.x - m.x) > 90)
-        roll = { p, x: m.x, mass: 0, angle: 0, at: now };
+        roll = { p, x: m.x, mass: 0, angle: 0, at: now, vx:0 };
       const prev = binOf(p, roll.x);
       for (let j = Math.max(0, Math.min(k, prev)-2); j <= Math.min(p.nb-1, Math.max(k, prev)+2); j++) {
         if (p.h[j] > .25 && spray.length < 150) {
@@ -138,16 +138,24 @@ const FX = (() => {
         p.h[j] = 0;
       }
       roll.angle += (m.x - roll.x) / Math.max(4, Math.sqrt(roll.mass));
+      const elapsed = Math.max(12,now-roll.at);
+      roll.vx = clamp((m.x-roll.x)*33/elapsed,-9,9);
       roll.x = m.x; roll.at = now;
       p.dirty = true; p.brushed = now;
       break;
     }
   }
-  function drawRoll(now) {
+  function drawRoll(now, dt) {
     if (!roll || !roll.mass) return;
     const r = Math.sqrt(roll.mass);
     ctx.save();
-    ctx.globalAlpha = clamp((850 - now + roll.at) / 300, 0, 1);
+    if (now-roll.at>35 && Math.abs(roll.vx)>.02) {
+      const edge=roll.p.r, next=roll.x+roll.vx*dt;
+      roll.x=clamp(next,edge.x+r,edge.x+edge.w-r);
+      roll.angle+=roll.vx*dt/r;
+      roll.vx=next===roll.x ? roll.vx*Math.pow(.86,dt) : -roll.vx*.22;
+    }
+    ctx.globalAlpha = clamp((5000 - now + roll.at) / 750, 0, 1);
     ctx.translate(roll.x, surf(roll.p, roll.x) - r);
     const g = ctx.createRadialGradient(-r*.35,-r*.45,0,0,0,r);
     g.addColorStop(0,'white'); g.addColorStop(.72,'#eef7ff'); g.addColorStop(1,'#a1bddb');
@@ -202,7 +210,7 @@ const FX = (() => {
       ctx.drawImage(dot, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
     }
     ctx.globalAlpha = 1;
-    if (settle) { drawPiles(dt); drawRoll(now); sprayFrame(dt); } else spray.length = 0;
+    if (settle) { drawPiles(dt); drawRoll(now,dt); sprayFrame(dt); } else spray.length = 0;
     if (settle && cfg.snowman !== false) drawSnowman(dt, performance.now());
     else if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); }
   }

@@ -742,6 +742,7 @@ fn set_update(app: &AppHandle, v: Value) {
     update_tray(app);
 }
 fn update_check(app: &AppHandle, silent: bool) -> Value {
+    if cfg!(debug_assertions) { return json!({"status":"idle","current":VERSION}); }
     // уже качается или скачано — не сбиваем
     if silent { let u = st(app).update.lock().unwrap().clone(); if u["status"] == "downloading" || u["status"] == "ready" { return u; } }
     if !silent { set_update(app, json!({ "status": "checking" })); }
@@ -761,6 +762,7 @@ fn update_check(app: &AppHandle, silent: bool) -> Value {
     st(app).update.lock().unwrap().clone()
 }
 fn update_download(app: &AppHandle) -> Value {
+    if cfg!(debug_assertions) { return json!({"status":"idle","current":VERSION}); }
     let Some(m) = st(app).manifest.lock().unwrap().clone() else { return st(app).update.lock().unwrap().clone() };
     let ver = m["version"].as_str().unwrap_or("").to_string();
     set_update(app, json!({ "status": "downloading", "version": ver }));
@@ -779,6 +781,7 @@ fn update_download(app: &AppHandle) -> Value {
     st(app).update.lock().unwrap().clone()
 }
 fn update_apply(app: &AppHandle) {
+    if cfg!(debug_assertions) { return; }
     let exe = std::env::current_exe().unwrap_or_default();
     let tmp = exe.with_extension("exe.new");
     let script = format!("ping 127.0.0.1 -n 3 >nul & move /y \"{}\" \"{}\" >nul & start \"\" \"{}\" --updated", tmp.display(), exe.display(), exe.display());
@@ -811,7 +814,10 @@ fn apply_all(app: &AppHandle) {
         let a = app.clone();
         std::thread::spawn(move || { win::com_init(); if hide_tb { hide_taskbar(&a); } else { restore_taskbar(&a); } std::thread::sleep(Duration::from_millis(300)); sync_dock(&a); });
     }
+    #[cfg(not(debug_assertions))]
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(autostart, &exe); }
+    #[cfg(debug_assertions)]
+    let _ = autostart;
 }
 
 /* ================= Команды для JS ================= */
@@ -821,7 +827,7 @@ fn get_state(app: AppHandle, window: WebviewWindow) -> Value {
     let pos = window.outer_position().map(|p| { let sc = window.scale_factor().unwrap_or(1.0); json!({ "x": p.x as f64 / sc, "y": p.y as f64 / sc }) }).unwrap_or(json!({ "x": 0, "y": 0 }));
     let installed = std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false);
     json!({ "config": cfg_get(&app), "wallpaper": wall_state(&app), "winPos": pos, "editMode": s.edit.load(SeqCst),
-            "sizes": defaults::sizes(), "types": defaults::types(), "presets": defaults::presets(), "version": VERSION, "installed": installed })
+            "sizes": defaults::sizes(), "types": defaults::types(), "presets": defaults::presets(), "version": VERSION, "preview": cfg!(debug_assertions), "installed": installed })
 }
 #[tauri::command]
 async fn config_set(app: AppHandle, patch: Value) -> Value {
@@ -1135,6 +1141,7 @@ async fn reset_all(app: AppHandle) {
 }
 #[tauri::command]
 fn uninstall(app: AppHandle) {
+    if cfg!(debug_assertions) { quit(&app); return; }
     let s = st(&app);
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(false, &exe); }
     let _ = std::fs::remove_file(start_menu_lnk());
@@ -1539,7 +1546,7 @@ fn start_threads(app: &AppHandle) {
             if tick % 3 == 0 { refresh_wall(&a); }
             if tick % 4 == 0 { check_events(&a); }
             // обновления: через полминуты после запуска, дальше каждые полчаса по часам (сон ноутбука не сбивает); нет сети — ещё раз через 2 минуты
-            let auto = s.cfg.lock().unwrap()["system"]["autoUpdate"].as_bool().unwrap_or(true);
+            let auto = !cfg!(debug_assertions) && s.cfg.lock().unwrap()["system"]["autoUpdate"].as_bool().unwrap_or(true);
             let now = now_ms();
             // открыли настройки — проверяем сразу, если давно не проверяли
             let set = a.get_webview_window("settings").is_some();
@@ -1747,7 +1754,7 @@ fn self_install() -> bool {
 
 /* ================= main ================= */
 fn main() {
-    if self_install() { return; }
+    if !cfg!(debug_assertions) && self_install() { return; }
     // запуск «помощника» с правами администратора: развернуть одно окно и выйти
     if let Some(h) = std::env::args().skip_while(|a| a != "--raise").nth(1).and_then(|x| x.parse::<isize>().ok()) { win::raise_now(h); return; }
     let autostart_launch = std::env::args().any(|a| a == "--autostart");
@@ -1779,12 +1786,14 @@ fn main() {
                 for k in ["ctrl+alt+w", "ctrl+alt+g", "ctrl+alt+h", "ctrl+alt+a"] { let _ = app.global_shortcut().register(k); }
             }
             let data = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("GlassDesk"));
+            #[cfg(debug_assertions)]
+            let data = data.join("Preview");
             let _ = std::fs::create_dir_all(&data);
             // иконка для уведомлений
             let icon_path = data.join("icon.png");
             let png: &[u8] = include_bytes!("../icons/128x128.png");
             if std::fs::read(&icon_path).map(|b| b != png).unwrap_or(true) { let _ = std::fs::write(&icon_path, png); win::refresh_icons(); }
-            win::register_aumid(AUMID, &icon_path);
+            if !cfg!(debug_assertions) { win::register_aumid(AUMID, &icon_path); }
 
             let wa = work_area_logical(&h);
             let (cfg, fresh) = load_cfg(&data, wa);
