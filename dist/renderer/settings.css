@@ -39,7 +39,6 @@ nav a { height: 40px; display: flex; align-items: center; gap: 13px; padding: 0 
 nav a:hover { color: var(--fg); background: var(--s1); }
 nav a.on { color: var(--fg); background: var(--s2); }
 nav a.on .li { color: var(--accent); }
-#pill { position: absolute; left: -12px; width: 3px; height: 20px; border-radius: 0 3px 3px 0; background: var(--accent); transition: transform .4s var(--ease); }
 nav .bdg { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .edit-btn { margin-top: auto; height: 40px; display: flex; align-items: center; justify-content: center; gap: 9px; border: 0; border-radius: 11px; font: 600 13.5px var(--font); color: var(--ink); background: var(--accent); white-space: nowrap; overflow: hidden; transition: filter .2s, transform .15s; }
 .edit-btn:hover { filter: brightness(1.07); } .edit-btn:active { transform: scale(.98); }

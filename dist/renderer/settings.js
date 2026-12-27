@@ -53,7 +53,7 @@ function miniDesk() {
 View.home = () => {
   const q = (k, t, ic) => `<div class="box qk" data-t="${t}"><div class="t">${ln(ic, 20)}${sw(k, t)}</div>${t}</div>`;
   return `<h2>Твой рабочий стол</h2>${miniDesk()}
-  <div class="quick">${q('effects.snow', 'Снег', 'snow')}${q('bar.enabled', 'Верхняя панель', 'bar')}${q('dock.enabled', 'Панель', 'dock')}${q('system.autostart', 'Запуск с Windows', 'power')}</div>
+  <div class="quick">${q('effects.snow', 'Снег', 'snow')}${q('bar.enabled', 'Верхняя панель', 'top')}${q('dock.enabled', 'Нижняя панель', 'dock')}${q('system.autostart', 'Запуск с Windows', 'power')}</div>
   <h3>Обновления</h3><div class="box">${updRow()}</div>
   <h3>Быстрые действия</h3><div class="box">
     ${row('Меню виджета', '<span class="val">правый клик</span>', 'Размер, открыть, убрать. Всё в одном месте')}
@@ -131,7 +131,7 @@ View.glass = () => `<h2>Стекло и цвет</h2>
 
 /* ---------- Обои ---------- */
 View.pointer = () => `<h2>Курсоры</h2><p class="note">Основная стрелка Windows, пока работает GlassDesk. Выбери рисунок, затем нажми «Применить». Текст, ссылки и изменение размера сохраняют свои указатели.</p>
-  <div class="row"><button id="pointerReset" class="btn">Вернуть Windows</button><span class="g" id="pointerStatus" role="status"></span><button class="btn pri" id="pointerApply" disabled>Применить</button></div>
+  <div class="row pinnedActions"><button id="pointerReset" class="btn">Вернуть Windows</button><span class="g" id="pointerStatus" role="status">${GD.cfg.globalPointer?esc(GD.cursors[GD.cfg.pointerPack]?.[0]):"Системный курсор"}</span><button class="btn pri" id="pointerApply" disabled>Применить</button></div>
   <p class="note">Zen · Pixelarticons · Lucide · Solar · Fluent. У декоративных значков точка нажатия в центре.</p><div class="choice-grid">${Object.entries(GD.cursors).map(([id,[label]])=>`<button class="choice" data-pointer="${id}" aria-pressed="${GD.cfg.globalPointer && GD.cfg.pointerPack===id ? 'true':'false'}"><img width="44" height="44" src="${GD.pointerURL(id)}">${label}</button>`).join('')}</div>`;
 View.packs = () => `<h2>Иконки</h2>${Themes.packs()}
   <p class="note">Для приложений без рисунка в наборе сохраняется их родной значок.</p><h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
@@ -251,13 +251,13 @@ View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обнов�
   <h3>Запуск</h3><div class="box">${row('Запускать вместе с Windows', sw('system.autostart', 'Запускать вместе с Windows'), 'Работает в фоне, значок в трее у часов')}${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'))}</div>
   <h3>Горячие клавиши</h3><div class="box">${row('Переставить виджеты', keys('Ctrl', 'Alt', 'W'))}${row('Все программы', keys('Ctrl', 'Alt', 'A'))}${row('Скрыть или показать виджеты', keys('Ctrl', 'Alt', 'H'))}${row('Открыть настройки', keys('Ctrl', 'Alt', 'G'))}</div>
   <h3>Сброс и удаление</h3><div class="box">${row('Сбросить настройки', '<button class="btn red" data-act="reset">Сбросить</button>', 'Виджеты и панель станут как в первый день')}${row('Закрыть GlassDesk', '<button class="btn" data-act="quit">Закрыть</button>')}${row('Удалить с компьютера', '<button class="btn red" data-act="uninstall">Удалить</button>')}</div>
-  <p class="note">GlassDesk ${esc(GD.state.version)}. Без интернета работает всё, кроме свежей погоды и обновлений.</p>`;
+  <p class="note">GlassDesk ${esc(GD.state.version)}. Интернет нужен для онлайн-каталога обоев, прогноза погоды и обновлений.</p>`;
 
 /* ---------- Показ ---------- */
 function renderNav() {
-  const i = Math.max(0, SECTIONS.findIndex((s) => s[0] === cur)), nav = $('#nav');
+  const nav = $('#nav');
   if (!nav.children.length) {
-    nav.innerHTML = '<i id="pill"></i>' + SECTIONS.map(([id, n, ic]) => `<a role="button" aria-label="${n}" data-s="${id}" tabindex="0" title="${n}">${ln(ic, 20)}<span>${n}</span></a>`).join('');
+    nav.innerHTML = SECTIONS.map(([id, n, ic]) => `<a role="button" aria-label="${n}" data-s="${id}" tabindex="0" title="${n}">${ln(ic, 20)}<span>${n}</span></a>`).join('');
     $$('a', nav).forEach((a) => { a.onclick = () => go(a.dataset.s); a.onkeydown = (e) => { if (e.key === 'Enter'||e.key===' '){e.preventDefault();go(a.dataset.s)} }; });
   }
   $$('a', nav).forEach((a) => {
@@ -266,7 +266,6 @@ function renderNav() {
     const need = a.dataset.s === 'system' && ['available', 'ready'].includes(upd.status), b = $('.bdg', a);
     if (need && !b) a.insertAdjacentHTML('beforeend', '<i class="bdg"></i>'); if (!need && b) b.remove();
   });
-  $('#pill').style.transform = `translateY(${i * 42 + 10}px)`;
 }
 function go(s, find) {
   s = ALIAS[s] || s; if (!View[s]) s = 'home';
@@ -331,15 +330,26 @@ function bind(root) {
     } else ids.splice(i,1);
     api.setConfig({bar:{quick:ids}});
   });
+  on('.qk',b=>{
+    const input=b.querySelector('input');
+    if(!input.disabled)input.click();
+  });
+  for(const label of root.querySelectorAll('.qk label'))label.onclick=e=>e.stopPropagation();
+  for(const item of root.querySelectorAll('[data-pointer]')){
+    const name=item.dataset.pointer, [,,x,y]=GD.cursors[name];
+    item.style.setProperty('--exampleCursor','url("'+GD.pointerURL(name)+'") '+x+' '+y+',pointer');
+  }
   let cursorChoice;
   on('[data-pointer]', b => {
     cursorChoice=b.dataset.pointer;
     for(const n of root.querySelectorAll('[data-pointer]')) n.setAttribute('aria-pressed',String(n===b));
     $('#pointerApply',root).disabled=false;
-    $('#pointerStatus',root).textContent=GD.cursors[cursorChoice][0];
+    $('#pointerStatus',root).textContent='Выбран · '+GD.cursors[cursorChoice][0];
   });
   async function applyPointer(name) {
     const status=$('#pointerStatus',root);
+    status.textContent='Применение…';
+    root.querySelectorAll('.pinnedActions button, [data-pointer]').forEach(n=>n.disabled=true);
     try {
       let pixels=[];
       if(name!=='system'){
@@ -350,7 +360,11 @@ function bind(root) {
       }
       await api.pointerSet(name,pixels,GD.cursors[name]?.slice(2) || [3,2]);
       if (cur==='pointer') render();
-    } catch { status.textContent='Ошибка применения курсора'; }
+    } catch {
+      status.textContent='Не удалось сменить курсор. Попробуй ещё раз.';
+      root.querySelectorAll('.pinnedActions button, [data-pointer]').forEach(n=>n.disabled=false);
+      if(!cursorChoice && $('#pointerApply',root))$('#pointerApply',root).disabled=true;
+    }
   }
   on('#pointerApply',()=>applyPointer(cursorChoice));
   on('#pointerReset',()=>applyPointer('system'));

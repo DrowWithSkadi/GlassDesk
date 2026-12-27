@@ -24,13 +24,13 @@ const Themes = (() => {
       <div class="scene"><img src="../assets/${scene}.png" alt="${scenes[scene][0]}">
         <div class="sampleDock">${dock}</div>
       </div>
-      <div class="editionActions"><div><b>${scenes[scene][0]}</b>
+      <div class="pinnedActions"><div class="editionActions"><div><b>${scenes[scene][0]}</b>
         <small>Акцент «${scenes[scene][1]}» · Док 85% · ${sets[pack]}</small></div>
         ${undo?'<button id="themeUndo" class="btn">Отменить</button>':''}
         <button id="themeWall" class="btn">Только обои</button>
         <button id="themeApply" class="btn pri">Применить тему</button>
       </div>
-      <div role="status"></div>
+      <div role="status"></div></div>
       <h3>Обои Windows</h3><div class="collection">
       ${Object.entries(scenes).map(([id,[title]])=>`<button class="edition" data-scene="${id}" aria-pressed="${scene===id}">
         <img src="../assets/${id}.png" alt=""><b>${title}</b></button>`).join('')}</div>
@@ -45,7 +45,7 @@ const Themes = (() => {
     if(!area)return;
     const update=()=>{
       area.querySelectorAll('button').forEach(el=>el.disabled=busy);
-      area.querySelector('[role=status]').textContent=message;
+      area.querySelector('[role=status]').textContent=busy?'Применение…':message;
     };
     update();
     area.onclick=async e=>{
@@ -67,7 +67,11 @@ const Themes = (() => {
         }catch(error){message=String(error);}
         finally{busy=false;}
       }
-      if(cur==='themes')render();
+      if(cur==='themes'){
+        const target=b.dataset.scene?'[data-scene="'+scene+'"]':b.dataset.style?'[data-style="'+pack+'"]':'#themeApply';
+        render();
+        document.querySelector(target)?.focus({preventScroll:true});
+      }
     };
   }
   function choose(root,id){

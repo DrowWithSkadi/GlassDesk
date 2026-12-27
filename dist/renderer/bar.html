@@ -77,6 +77,11 @@
     <span class="b" id="clock"></span><button class="b" id="prefs" hidden title="Настройки GlassDesk">⚙</button><button class="b" id="bell" title="Уведомления"></button>
   </div>
   <div class="p m" id="m">
+    <div id="powerConfirm" hidden>
+      <b></b><small>Сохрани открытые документы.</small>
+      <button class="t" id="powerCancel">Отмена</button>
+      <button class="t" id="powerAccept"></button>
+    </div>
     <button class="t" data-pw="sleep"><span class="c"></span><div><b>Спящий режим</b></div></button>
     <button class="t" data-pw="restart"><span class="c"></span><div><b>Перезагрузить</b></div></button>
     <button class="t" data-pw="off"><span class="c"></span><div><b>Выключить</b></div></button>
@@ -161,6 +166,7 @@
     let seq = Date.now();
     function panel(k) {
       if (k === cur) return;
+      $('powerConfirm').hidden=true;
       const old = cur; cur = k; hs = '';
       for (const x in BTN) { $(x).classList.toggle('show', x === k); for (const i of BTN[x]) { $(i).classList.toggle('on', x === k); $(i).setAttribute('aria-expanded',String(x===k)); } }
       if (k && k !== 'm') { // окошко — под своей кнопкой
@@ -292,7 +298,15 @@
     $('prefs').onclick = () => { panel(null); api.openSettings('topbar'); };
     $('bell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
-    for (const k of PW) pbtn(k).onclick = () => { panel(null); api.sysDo('pw:' + k); };
+    for (const k of PW) pbtn(k).onclick=()=>{
+      if(k==='sleep'){panel(null);api.sysDo('pw:sleep');return}
+      const confirm=$('powerConfirm'), action=pbtn(k).querySelector('b').textContent;
+      confirm.querySelector('b').textContent=action+' компьютер?';
+      $('powerAccept').textContent=action;
+      $('powerAccept').onclick=()=>{panel(null);api.sysDo('pw:'+k)};
+      confirm.hidden=false;hits();$('powerCancel').focus();
+    };
+    $('powerCancel').onclick=()=>{$('powerConfirm').hidden=true;hits()};
     put($('prefs'),ln('menuSettings',18));
     put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
     put($('bell'), ln('bell', 17));

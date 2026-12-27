@@ -109,3 +109,34 @@ button:disabled {opacity:.46;cursor:default!important}
 @media(prefers-reduced-motion:reduce){
   .ui-settings *,.ui-bar *,.ui-dock * {animation-duration:.01ms!important;transition-duration:.01ms!important;animation-iteration-count:1!important}
 }
+
+.ui-settings .qk:has(input:enabled) {cursor:pointer}
+.ui-settings .qk:has(input:enabled):hover {background:var(--hover)}
+.ui-settings .qk:has(input:disabled) {opacity:.55}
+.ui-settings .pinnedActions {
+  position:sticky;top:0;z-index:4;border-radius:14px;background:var(--surface);
+  box-shadow:inset 0 0 0 1px var(--rule),0 6px 16px #0002;margin:12px 0;padding:12px;
+}
+.ui-settings .pinnedActions .editionActions {margin:0;flex-wrap:wrap}
+.ui-settings #atelier [role=status]:not(:empty) {margin-top:8px}
+.ui-settings :is(.choice,.edition) {scroll-margin-top:106px}
+.ui-settings .sec.in {animation-duration:.2s}
+.ui-settings .choice-grid .choice {cursor:var(--exampleCursor,pointer)}
+.ui-bar #m:has(#powerConfirm:not([hidden])) [data-pw] {display:none}
+.ui-bar #powerConfirm:not([hidden]) {display:grid;gap:8px;padding:4px;font-size:14px}
+.ui-bar #powerConfirm small {font-size:12px;color:var(--muted);margin-bottom:4px}
+.ui-bar #powerConfirm .t {justify-content:center}
+.ui-bar #powerAccept {color:#ffb6ad}
+.ui-bar #powerAccept:hover {background:#632d2b}
+.ui-bar #bar .b:not(button) {cursor:default}
+.ui-bar .p:has(.ls) .ls {scrollbar-width:thin}
+@media(max-width:1100px){
+  .ui-bar .b .nm {display:none}
+  .ui-bar #bar .b {padding:0 5px}
+  .ui-bar #app {max-width:16vw}
+}
+@media(max-width:840px){
+  .ui-bar #app,.ui-bar :is(#vol,#bri) span {display:none}
+  .ui-bar #quick {overflow-x:auto;scrollbar-width:none;min-width:36px}
+  .ui-bar #quick button {flex:none}
+}
