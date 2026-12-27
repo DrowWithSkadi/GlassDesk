@@ -17,6 +17,47 @@ pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).co
 
 pub fn hwnd_from(raw: isize) -> HWND { HWND(raw as *mut c_void) }
 
+static POINTER_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn reset_pointer() -> Result<(), String> {
+    use std::sync::atomic::Ordering::SeqCst;
+    if POINTER_ACTIVE.load(SeqCst) {
+        unsafe { SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }
+            .map_err(|e| e.to_string())?;
+        POINTER_ACTIVE.store(false, SeqCst);
+    }
+    Ok(())
+}
+
+pub fn set_pointer(path: &Path) -> Result<(), String> {
+    unsafe {
+        let handle = LoadCursorFromFileW(&HSTRING::from(path.as_os_str())).map_err(|e| e.to_string())?;
+        SetSystemCursor(handle, OCR_NORMAL).map_err(|e| e.to_string())?;
+    }
+    POINTER_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
+// Single 32-bit CUR image. The XOR bitmap and one-bit transparency mask are bottom-up.
+pub fn cursor_file(pixels: &[u8]) -> Result<Vec<u8>, String> {
+    if pixels.len() != 32*32*4 || !pixels.chunks_exact(4).any(|p| p[3] > 128) {
+        return Err("Invalid cursor image".into());
+    }
+    let mut bytes = vec![0,0,2,0,1,0,32,32,0,0,3,0,2,0];
+    for n in [4264u32,22,40,32,64,0x00200001,0,4224,0,0,0,0] {
+        bytes.extend(n.to_le_bytes());
+    }
+    let mut mask = [0u8;128];
+    for (y,row) in pixels.chunks_exact(128).rev().enumerate() {
+        for (x,p) in row.chunks_exact(4).enumerate() {
+            bytes.extend([p[2],p[1],p[0],p[3]]);
+            if p[3] == 0 { mask[y*4+x/8] |= 128 >> (x%8); }
+        }
+    }
+    bytes.extend(mask);
+    Ok(bytes)
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe { let _ = GetCursorPos(&mut p); }

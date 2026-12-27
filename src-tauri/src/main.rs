@@ -443,6 +443,10 @@ fn sys_do(app: AppHandle, action: String) {
         }
         "alarm" => { let _ = app.emit_to("desktop", "alarm:stop", ()); }
         "start" => sys::win_key(None),
+        "tasks" => sys::win_key(Some(0x09)),
+        "search" => sys::win_key(Some(0x53)),
+        "explore" => sys::win_key(Some(0x45)),
+        "desktop" => sys::win_key(Some(0x44)),
         "notify" => sys::win_key(Some(0x4E)),
         "lang" => { std::thread::spawn(move || {
             let h = *s.last_fg.lock().unwrap();
@@ -884,6 +888,24 @@ fn win_min(window: WebviewWindow) { let _ = window.minimize(); }
 #[tauri::command]
 fn win_max(window: WebviewWindow) { if window.is_maximized().unwrap_or(false) { let _ = window.unmaximize(); } else { let _ = window.maximize(); } }
 #[tauri::command]
+fn pointer_set(app: AppHandle, name: String, pixels: Vec<u8>) -> Result<(),String> {
+    let s = st(&app);
+    if name == "system" {
+        win::reset_pointer()?;
+    } else {
+        if name.len()>24 || !name.bytes().all(|b| b.is_ascii_lowercase()) { return Err("Invalid name".into()); }
+        let path = s.data.join("pointer.cur");
+        std::fs::write(&path,win::cursor_file(&pixels)?).map_err(|e|e.to_string())?;
+        win::set_pointer(&path)?;
+    }
+    let mut c = s.cfg.lock().unwrap();
+    c["pointerPack"] = json!(name);
+    c["globalPointer"] = json!(name!="system");
+    drop(c);
+    save(&s); broadcast_cfg(&app);
+    Ok(())
+}
+#[tauri::command]
 fn app_quit(app: AppHandle) { quit(&app); }
 #[tauri::command]
 fn media_ctl(app: AppHandle, action: String) { if let Some(tx) = st(&app).media_tx.lock().unwrap().as_ref() { let _ = tx.send(action); } }
@@ -1040,6 +1062,25 @@ fn apps_context(app: AppHandle, window: WebviewWindow, id: String) {
 #[tauri::command]
 fn launch_app(app_v: Value) { launch_app_value(&app_v); }
 #[tauri::command]
+async fn wall_catalog(topic: String, page: u32) -> Result<Value, String> {
+    if !matches!(topic.as_str(), "landscape"|"mountains"|"cityscape"|"minimalism"|"space"|"ocean"|"forest"|"cars"|"architecture"|"Japan") || !(1..=1000).contains(&page) {
+        return Err("Invalid selection".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = format!("https://wallhaven.cc/api/v1/search?q={topic}&categories=100&purity=100&atleast=1920x1080&ratios=landscape&sorting=toplist&page={page}");
+        let bytes = curl(&["-q","-fsS","--max-time","18","--max-filesize","1048576",&url]).ok_or("Wallhaven unavailable")?;
+        let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Bad response")?;
+        let mut items = Vec::new();
+        for row in data["data"].as_array().ok_or("Missing list")?.iter().take(24) {
+            let id = row["id"].as_str().unwrap_or("");
+            if id.len()!=6 || !id.bytes().all(|c| c.is_ascii_alphanumeric()) || row["purity"]!="sfw" { continue; }
+            let ext = match row["file_type"].as_str() { Some("image/jpeg")=>"jpg", Some("image/png")=>"png", _=>continue };
+            items.push(json!({"id":id,"ext":ext,"w":row["dimension_x"],"h":row["dimension_y"]}));
+        }
+        Ok::<Value,String>(json!({"items":items, "last":data["meta"]["last_page"]}))
+    }).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
 fn wall_art(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("JPEG required".into()) };
     if bytes.len() > 16 * 1024 * 1024 || !bytes.starts_with(&[255,216,255]) || !bytes.ends_with(&[255,217]) {
@@ -1081,6 +1122,7 @@ fn wall_fit(app: AppHandle) {
 }
 #[tauri::command]
 async fn reset_all(app: AppHandle) {
+    let _ = win::reset_pointer();
     let s = st(&app);
     *s.cfg.lock().unwrap() = defaults::default_config(work_area_logical(&app));
     save(&s);
@@ -1759,6 +1801,13 @@ fn main() {
                 opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), covered: AtomicBool::new(false), peek: Mutex::new(None), bar_open: AtomicBool::new(false), bar_seq: Mutex::new(0.0), alarm: Mutex::new(None), wins: Mutex::new(HashMap::new()), pv_want: AtomicBool::new(false), bar_key: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
             });
             app.manage(state.clone());
+            if state.cfg.lock().unwrap()["globalPointer"].as_bool() == Some(true) {
+                if win::set_pointer(&state.data.join("pointer.cur")).is_err() {
+                    let mut cfg = state.cfg.lock().unwrap();
+                    cfg["pointerPack"] = json!("system");
+                    cfg["globalPointer"] = json!(false);
+                }
+            }
             save(&state);
 
             // трей
@@ -1791,7 +1840,7 @@ fn main() {
             get_state, config_set, widget_add, widget_update, widget_remove, widget_photo, photos_add, photos_clear,
             set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
-            apps_list, apps_rescan, apps_launch, apps_context, launch_app, wall_file, wall_art, wall_system, wall_fit, reset_all, uninstall,
+            apps_list, apps_rescan, apps_launch, apps_context, launch_app, pointer_set, wall_file, wall_catalog, wall_art, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
             dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
@@ -1799,7 +1848,7 @@ fn main() {
         .expect("GlassDesk: не удалось запуститься")
         .run(|app, e| match e {
             RunEvent::ExitRequested { api, code, .. } => { if code.is_none() && !st(app).quitting.load(SeqCst) { api.prevent_exit(); } }
-            RunEvent::Exit => { let s = st(app); if s.taskbar_hidden.swap(false, SeqCst) { restore_taskbar(app); } }
+            RunEvent::Exit => { let _ = win::reset_pointer(); let s = st(app); if s.taskbar_hidden.swap(false, SeqCst) { restore_taskbar(app); } }
             _ => {}
         });
 }

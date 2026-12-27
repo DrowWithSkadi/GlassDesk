@@ -11,7 +11,7 @@
   #wrap.hidden { transform: translateY(calc(var(--s) + 48px)); opacity: 0; transition: transform .38s cubic-bezier(.5, 0, .75, .3), opacity .3s ease .06s; }
   #wrap.boot { transform: translateY(calc(var(--s) + 48px)); opacity: 0; transition: none; }
   .lib-on #wrap { opacity: 0; transform: translateY(40px); }
-  #dock { position: absolute; bottom: 10px; left: 0; pointer-events: auto; height: calc(var(--s) + 20px); border-radius: calc(var(--s) * .26 + 10px);
+  #dock { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); pointer-events: auto; height: calc(var(--s) + 20px); border-radius: calc(var(--s) * .26 + 10px);
     box-shadow: 0 16px 36px -14px rgba(0, 0, 0, .55), 0 1px 6px rgba(0, 0, 0, .16); }
   #items { position: absolute; left: 0; bottom: 20px; width: 0; height: 0; pointer-events: none; }
   .it { position: absolute; left: 0; bottom: 0; width: var(--big); height: var(--big); margin-left: calc(var(--big) / -2); transform-origin: 50% 100%; will-change: transform; pointer-events: auto; }
@@ -169,7 +169,7 @@
       const width = L.w.toFixed(2) + 'px';
       if (L.cssWidth !== width || L.cssLeft !== L.x) {
         L.cssWidth = width; L.cssLeft = L.x; dock.style.width = width;
-        dock.style.transform = 'translate3d(' + L.x.toFixed(2) + 'px,0,0)';
+        // CSS keeps the background centered independently of hover events.
       }
       const big = Math.round(S * F);
       let sn = 0;
@@ -237,9 +237,10 @@
           if (to !== from) { L.its.splice(from, 1); L.its.splice(to, 0, o); }
           L.slide = true; kick();
         };
-        const up = () => {
+        const up = (event) => {
           n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
           if (!moved) {
+            if (event.type === "pointercancel") return;
             if (!run[id]) { n.classList.remove('hop'); void n.offsetWidth; n.classList.add('hop'); setTimeout(() => n.classList.remove('hop'), 700); }
             api.dockLaunch(id, matchMedia('(prefers-reduced-motion: reduce)').matches ? null : [o.x, innerHeight - BOT - GD.cfg.dock.size / 2]); return;
           }

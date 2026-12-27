@@ -3,7 +3,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ln = Icons.line, esc = GD.esc;
 
-const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['effects', 'Эффекты', 'stars'], ['packs', 'Иконки', 'packs'], ['pointer', 'Курсоры', 'pointer'], ['system', 'Система', 'system']];
+const SECTIONS = [['home', 'Главная', 'home'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['topbar','Верхняя панель','bar'], ['effects', 'Эффекты', 'stars'], ['packs', 'Иконки', 'packs'], ['pointer', 'Курсоры', 'pointer'], ['system', 'Система', 'system']];
 const ALIAS = { welcome: 'home', about: 'system' };
 const WDESC = {
   clock: 'Крупное время и дата', analog: 'Циферблат с плавной стрелкой', calendar: 'Месяц, планы и расписание по ссылке', weather: 'Сейчас, по часам и на неделю',
@@ -125,12 +125,12 @@ View.glass = () => `<h2>Стекло и цвет</h2>
     ${row('Зернистость', range('glass.noise', 0, 100, 1, 'pct'))}`)}`;
 
 /* ---------- Обои ---------- */
-View.pointer = () => `<h2>Курсоры</h2><p class="note">В окнах GlassDesk. Для текста и изменения размеров остаются системные указатели.</p>
-  <div class="box">${[['system','Windows'],['frost','Лёд'],['plum','Слива'],['lime','Лайм']].map(([key,title]) =>
-    row(title, `<button class="btn" data-pointer="${key}">${key === 'system' ? '' : '<img height="26" src="' + GD.pointerURL(key) + '">'} ${get('pointerPack') === key ? 'Выбран' : 'Применить'}</button>`)).join('')}</div>`;
-View.packs = () => `<h2>Иконки</h2><div class="box">${[['original','Оригиналы'],['ice','Лёд'],['noir','Графит'],['pop','Конфетти']].map(([key,title]) =>
-    row(title, `<div style="display:flex;gap:8px">${['settings','trash'].map(builtin => '<div class="im" style="width:36px;height:36px">' + GD.dockIcon({builtin},key) + '</div>').join('')}<button class="btn" data-pack="${key}">${get('iconPack') === key ? 'Выбран' : 'Применить'}</button></div>`)).join('')}</div>
-  <h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
+View.pointer = () => `<h2>Курсоры</h2><p class="note">Основная стрелка Windows, пока работает GlassDesk. Выбери рисунок, затем нажми «Применить». Текст, ссылки и изменение размера сохраняют свои указатели.</p>
+  <div class="row"><button id="pointerReset" class="btn">Вернуть Windows</button><span class="g" id="pointerStatus" role="status"></span><button class="btn pri" id="pointerApply" disabled>Применить</button></div>
+  <div class="choice-grid">${Object.entries(GD.pointers).map(([id,[label]])=>`<button class="choice" data-pointer="${id}" aria-pressed="${GD.cfg.globalPointer && GD.cfg.pointerPack===id ? 'true':'false'}"><img width="44" height="44" src="${GD.pointerURL(id)}">${label}</button>`).join('')}</div>`;
+View.packs = () => `<h2>Иконки</h2><div class="box">${[['original','Оригиналы'],['ice','Контур'],['noir','Мел'],['pop','Бумага']].map(([key,title]) =>
+    row(title, `<div style="display:flex;gap:8px">${['files','settings','library','trash'].map(builtin => '<div class="im" style="width:36px;height:36px">' + GD.dockIcon({builtin},key) + '</div>').join('')}<button class="btn" data-pack="${key}">${get('iconPack') === key ? 'Выбран' : 'Применить'}</button></div>`)).join('')}</div>
+  <p class="note">Для приложений без рисунка в наборе сохраняется их родной значок.</p><h3>Свои иконки в доке</h3><div class="box">${GD.cfg.dock.items.map((it,i) => row(esc(it.name),
     `<div style="display:flex;gap:8px"><div class="im" style="width:36px;height:36px">${GD.dockIcon(it)}</div><button class="btn" data-icon="${i}">Выбрать</button>${GD.cfg.customIcons?.[it.id] ? '<button class="btn" data-original="'+i+'">Сбросить</button>' : ''}</div>`)).join('')}</div><p class="note" id="iconError"></p>`;
 function chooseIcon(id) {
   const file = document.createElement('input');
@@ -152,26 +152,20 @@ View.wallpaper = () => {
   const w = GD.state.wallpaper || {};
   return `<h2>Обои</h2><div class="stage cur"><div class="w"></div><div class="btns"><button class="btn pri" data-act="wallFile">Выбрать картинку</button><button class="btn" data-act="wallSystem">Взять из Windows</button></div></div>
   <p class="note">Сейчас: ${w.mode === 'file' ? 'своя картинка' : 'обои Windows'}.</p>
-<h3>Обои GlassDesk · 4K</h3><div id="walls" class="walls"></div><div class="row"><button id="prevWalls" class="btn">Назад</button><span class="g" id="wallInfo" aria-live="polite"></span><button id="nextWalls" class="btn">Ещё варианты</button></div>
+<h3>Wallhaven · от Full HD</h3><div id="wallTopics" class="topic-list"></div><div id="walls" class="walls"></div><div class="row"><button id="prevWalls" class="btn">Назад</button><span class="g" id="wallInfo" aria-live="polite"></span><button id="nextWalls" class="btn">Ещё варианты</button></div>
   <h3>Если картинка в стекле не совпадает с обоями</h3><div class="box">${row('Выровнять обои', '<button class="btn" data-act="wallFit">Выровнять</button>', 'Поставит обои Windows в режим «Заполнение»')}</div>`;
 };
 
 /* ---------- Панель ---------- */
-View.dock = () => {
-  const d = GD.cfg.dock, md = d.mode || 'smart';
-  const pick = (v, t, n, th) => `<button class="pick ${md === v ? 'on' : ''}" data-mode="${v}"><div class="th">${th}</div><b>${t}</b><small>${n}</small></button>`;
-  return `<h2>Панель</h2><div class="stage dk"><div class="w" style="background-position:center 85%"></div><div class="hint">Проведи мышкой по значкам</div><div class="bar2" id="bar2">${d.items.slice(0, 11).map((i) => `<i>${iconOf(i)}</i>`).join('')}</div></div>
-  <h3>Когда показывать</h3><div class="picks c3">${pick('smart', 'Умно', 'Уходит, если мешает окну', '<div class="win"></div><div class="bar dn anim"></div>')}${pick('always', 'Всегда', 'Стоит поверх окон', '<div class="win"></div><div class="bar"></div>')}${pick('autohide', 'Прятать', 'Только у нижнего края', '<div class="bar dn anim"></div>')}</div>
-  <p class="note">Спрятанная панель выезжает, если подвести мышку к нижнему краю экрана. В играх на весь экран она не мешает.</p>
-  <h3>Вид</h3><div class="box">
-    ${row('Показывать панель', sw('dock.enabled', 'Показывать панель'))}
-    ${row('Размер значков', range('dock.size', 36, 84, 1, 'px'))}
-    ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
-    ${row('Сворачивание в значок', sw('dockAnimation', 'Сворачивание в значок'), 'При нажатии на активную программу в доке. Учитывает системное ограничение анимации')}
-    ${row('Картинки окон при наведении', sw('dockPreview', 'Картинки окон при наведении'), 'Наведи на открытую программу, и над панелью появится её окно')}
-    ${row('Корзина', sw('dock.showTrash', 'Корзина'))}
-    ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'Вернётся сама, когда выключишь это или закроешь GlassDesk')}</div>
-  <h3>Верхняя панель</h3><div class="box">
+View.topbar = () => {
+  const active=GD.quick();
+  return `<h2>Верхняя панель</h2><h3>Быстрые действия</h3>
+    <div class="box">${active.map((id,i)=>row(ln(GD.actions[id][1])+' '+GD.actions[id][0],
+      `<button class="btn" data-quick="${id}" data-shift="-1" aria-label="Левее" ${i===0?'disabled':''}>←</button>
+       <button class="btn" data-quick="${id}" data-shift="1" aria-label="Правее" ${i===active.length-1?'disabled':''}>→</button>
+       <button class="btn" data-quick="${id}">Убрать</button>`)).join('')}</div>
+    <div class="topic-list" style="margin-top:12px">${Object.keys(GD.actions).filter(k=>!active.includes(k)).map(k=>`<button class="btn" data-quick="${k}">+ ${GD.actions[k][0]}</button>`).join('')}</div>
+      <h3>Системные элементы</h3><div class="box">
     ${row('Показать верхнюю панель', sw('bar.enabled', 'Показать верхнюю панель'), 'Выключение ноутбука, заряд, громкость, яркость, Bluetooth, Wi-Fi и часы. Выезжает, когда подведёшь мышку к верхнему краю')}
     ${row('Проценты рядом со значками', sw('bar.percent', 'Проценты рядом со значками'))}
     ${row('Название открытой программы', sw('bar.app', 'Название открытой программы'))}
@@ -186,6 +180,22 @@ View.dock = () => {
     ${row('Уведомления', sw('bar.bell', 'Уведомления'))}
     ${row('Настройки GlassDesk', sw('bar.prefs', 'Настройки GlassDesk'))}
     ${row('Дата и время', sw('bar.clock', 'Дата и время'))}</div>
+`;
+};
+View.dock = () => {
+  const d = GD.cfg.dock, md = d.mode || 'smart';
+  const pick = (v, t, n, th) => `<button class="pick ${md === v ? 'on' : ''}" data-mode="${v}"><div class="th">${th}</div><b>${t}</b><small>${n}</small></button>`;
+  return `<h2>Панель</h2><div class="stage dk"><div class="w" style="background-position:center 85%"></div><div class="hint">Проведи мышкой по значкам</div><div class="bar2" id="bar2">${d.items.slice(0, 11).map((i) => `<i>${iconOf(i)}</i>`).join('')}</div></div>
+  <h3>Когда показывать</h3><div class="picks c3">${pick('smart', 'Умно', 'Уходит, если мешает окну', '<div class="win"></div><div class="bar dn anim"></div>')}${pick('always', 'Всегда', 'Стоит поверх окон', '<div class="win"></div><div class="bar"></div>')}${pick('autohide', 'Прятать', 'Только у нижнего края', '<div class="bar dn anim"></div>')}</div>
+  <p class="note">Спрятанная панель выезжает, если подвести мышку к нижнему краю экрана. В играх на весь экран она не мешает.</p>
+  <h3>Вид</h3><div class="box">
+    ${row('Показывать панель', sw('dock.enabled', 'Показывать панель'))}
+    ${row('Размер значков', range('dock.size', 36, 84, 1, 'px'))}
+    ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
+    ${row('Сворачивание в значок', sw('dockAnimation', 'Сворачивание в значок'), 'При нажатии на активную программу в доке. Учитывает системное ограничение анимации')}
+    ${row('Картинки окон при наведении', sw('dockPreview', 'Картинки окон при наведении'), 'Наведи на открытую программу, и над панелью появится её окно')}
+    ${row('Корзина', sw('dock.showTrash', 'Корзина'))}
+    ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'Вернётся сама, когда выключишь это или закроешь GlassDesk')}</div>
   <h3>Закреплённые программы</h3><div class="box apps">${d.items.map((it, i) => `<div class="ap" draggable="true" data-id="${esc(it.id)}" data-i="${i}" title="${esc(it.path || it.name)}"><div class="im">${iconOf(it)}</div><span>${esc(it.name)}</span>${it.builtin === 'settings' ? '' : `<button class="rm" data-rm="${esc(it.id)}" title="Убрать">${ln('close', 13)}</button>`}</div>`).join('')}<button class="ap add" data-act="dockPick"><div class="im">${ln('plus', 20)}</div><span>Добавить</span></button></div>
   <p class="note">Открытые программы сами появляются на панели справа от черты. Чтобы закрепить, нажми на значок правой кнопкой или перетащи его к остальным. Точка под значком значит, что программа открыта: клик покажет её окно, ещё один клик свернёт.</p>`;
 };
@@ -244,7 +254,7 @@ function go(s, find) {
   }
 }
 // страница перерисовывается, только если поменялся состав (виджеты, программы, обои), а не от каждого ползунка
-const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
+const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
   const main = $('#main'), open = !!$('details[open]', main);
@@ -280,7 +290,39 @@ function bind(root) {
   on('[data-preset]', async (b) => { const p = { ...GD.state.presets[b.dataset.preset], preset: b.dataset.preset }; delete p.name; Object.assign(GD.cfg.glass, p); GD.applyVars(); render(); await api.setConfig({ glass: p }); });
   on('[data-acc]', (b) => { setK('look.accent', b.dataset.acc); $$('[data-acc]', root).forEach((x) => x.classList.toggle('on', x === b)); });
   on('[data-mode]', (b) => { setK('dock.mode', b.dataset.mode); $$('[data-mode]', root).forEach((x) => x.classList.toggle('on', x === b)); });
-  on('[data-pointer]', b => api.setConfig({pointerPack:b.dataset.pointer}));
+  on('[data-quick]', b => {
+    const ids=GD.quick(), id=b.dataset.quick, i=ids.indexOf(id);
+    if(i<0) ids.push(id);
+    else if(b.dataset.shift) {
+      const j=i+Number(b.dataset.shift);
+      if (j<0 || j>=ids.length) return;
+      [ids[i],ids[j]]=[ids[j],ids[i]];
+    } else ids.splice(i,1);
+    api.setConfig({bar:{quick:ids}});
+  });
+  let cursorChoice;
+  on('[data-pointer]', b => {
+    cursorChoice=b.dataset.pointer;
+    for(const n of $('[data-pointer]',root)) n.setAttribute('aria-pressed',String(n===b));
+    $('#pointerApply',root).disabled=false;
+    $('#pointerStatus',root).textContent=GD.pointers[cursorChoice][0];
+  });
+  async function applyPointer(name) {
+    const status=$('#pointerStatus',root);
+    try {
+      let pixels=[];
+      if(name!=='system'){
+        const img=new Image(); img.src=GD.pointerURL(name); await img.decode();
+        const c=document.createElement('canvas'); c.width=c.height=32;
+        const ctx=c.getContext('2d'); ctx.drawImage(img,0,0);
+        pixels=Array.from(ctx.getImageData(0,0,32,32).data);
+      }
+      await api.pointerSet(name,pixels);
+      if (cur==='pointer') render();
+    } catch { status.textContent='Ошибка применения курсора'; }
+  }
+  on('#pointerApply',()=>applyPointer(cursorChoice));
+  on('#pointerReset',()=>applyPointer('system'));
   on('[data-pack]', b => api.setConfig({iconPack:b.dataset.pack}));
   on('[data-icon]', b => chooseIcon(GD.cfg.dock.items[b.dataset.icon].id));
   on('[data-original]', b => api.setConfig({customIcons:{[GD.cfg.dock.items[b.dataset.original].id]:null}}));

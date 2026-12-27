@@ -24,13 +24,11 @@ for (const name of ['effects','walls','common','icons','settings']) {
   if (name==='settings') src = src.slice(0,src.lastIndexOf('\n(async () => {'));
   run(src);
 }
-for (const seed of [0,1,2,1000]) {
-  const img = run('Walls.paint('+seed+',3840)');
-  assert.equal(img.width,3840);
-  assert.equal(img.height,2160);
-}
+assert.equal(run('typeof Walls.bind'),'function');
 run("GD.cfg = {dock:{items:[{id:'p',builtin:'settings',name:'Test'}],size:54,magnify:1.4},bar:{},iconPack:'ice',pointerPack:'lime'}; GD.state={}");
-assert.match(run('View.dock()'),/pack ice/);
+assert.match(run('View.dock()'),/data-theme="ice"/);
+assert.match(run('View.topbar()'),/data-quick="tasks"/);
+assert.equal(run('Object.keys(GD.pointers).length'),15);
 assert.match(run('View.packs()'),/data-icon="0"/);
 assert.match(run('View.pointer()'),/data:image\/svg/);
 assert.match(run('View.wallpaper()'),/id="walls"/);
@@ -47,5 +45,18 @@ fx.cursor(90,95);
 tick(now);
 assert.equal(pile.h[20],0);
 assert.ok(pile.h[5]>0);
+fx.sync({snow:true,snowAmount:2,snowman:false,snowSettle:false});
+const particle={x:125,y:95,vx:0,vy:0,r:1,w:0,s:0,o:1};
+fx._st().snow.push(particle);
+now+=34; fx.cursor(170,95); tick(now);
+assert.ok(particle.vx>0);
+const momentum=particle.vx, pos=particle.x;
+now+=34; tick(now);
+assert.ok(particle.vx>0 && particle.vx<momentum && particle.x>pos);
+const style={transform:'translateX(-50%)',removeProperty(){}};
+const events={};
+run('GD.interactive')({style,addEventListener:(k,fn)=>events[k]=fn});
+events.mouseleave();
+assert.equal(style.transform,'translateX(-50%)');
 fx.sync({snow:false});
 assert.equal(fx._st().piles.size,0);

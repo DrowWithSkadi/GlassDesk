@@ -39,6 +39,8 @@
     sysState: () => inv('sys_state'),
     sysDo: (a) => inv('sys_do', { action: a }),
     dockMove: (id, to) => inv('dock_move', { id, to }),
+    wallCatalog: (topic,page) => inv('wall_catalog',{topic,page}),
+    pointerSet: (name,pixels) => inv('pointer_set',{name,pixels}),
     wallArt: bytes => inv('wall_art', bytes),
     wallFile: (f) => inv('wall_file', { file: f || null }),
     wallSystem: () => inv('wall_system'),

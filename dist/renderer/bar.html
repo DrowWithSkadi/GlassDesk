@@ -68,7 +68,7 @@
 </head>
 <body>
   <div id="bar"><div id="bg"><i class="wall-align"></i></div>
-    <button class="b" id="pw" title="Выключить, перезагрузить, спящий режим"></button><span id="app"></span><span class="sp"></span><button id="alarm" hidden></button>
+    <button class="b" id="pw" title="Выключить, перезагрузить, спящий режим"></button><span id="quick" style="display:flex"></span><span id="app"></span><span class="sp"></span><button id="alarm" hidden></button>
     <button class="b" id="lang" title="Сменить язык"></button>
     <button class="b" id="wifi"></button><button class="b" id="bt"></button>
     <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
@@ -268,7 +268,7 @@
     $('tEs').onclick = () => { if (esBusy || !s.bat) return; const on = s.bat.es === 'off' || !s.bat.es; if (esErr) { esErr = ''; panel(null); return api.sysDo('power'); } esBusy = true; draw(); api.sysDo('es:' + (on ? 1 : 0)); };
     api.on('es', (e) => { esBusy = false; esErr = e ? e + '. Нажми, чтобы открыть настройки' : ''; draw(); });
     put($('tEs').querySelector('.c'), ln('leaf', 18));
-    $('prefs').onclick = () => { panel(null); api.openSettings('dock'); };
+    $('prefs').onclick = () => { panel(null); api.openSettings('topbar'); };
     $('bell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
     $('tTray').onclick = () => { panel(null); api.sysDo('peek'); };
@@ -281,7 +281,18 @@
     api.on('bar:vis', (v) => { if (!v) panel(null); body.classList.toggle('vis', v); });
     hits();
     api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; if (hold.wifi > n) s.wifi = old.wifi; if (hold.bt > n) s.bt = old.bt; draw(); });
-    GD.on('config', draw);
+    function renderQuick() {
+      $('quick').replaceChildren(...GD.quick().map(id=>{
+        const b=document.createElement('button'), [label,icon]=GD.actions[id];
+        b.title=label; b.className='b'; b.setAttribute('aria-label',label);
+        b.innerHTML=ln(icon,17);
+        b.onclick=()=>{panel(null);api.sysDo(id)};
+        return b;
+      }));
+      draw(); hits();
+    }
+    renderQuick();
+    GD.on('config',renderQuick);
     const D = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'], M = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
     (function tick() { const d = new Date(), c = $('clock'); c.hidden = !(GD.cfg.bar || {}).clock; put(c, `${D[d.getDay()]}, ${d.getDate()} ${M[d.getMonth()]}&nbsp;&nbsp;${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); setTimeout(tick, 1000 - d.getMilliseconds()); })();
     const alarm = (n) => { const a = $('alarm'); a.hidden = !n; if (n) a.innerHTML = `${ln('bell', 16)}<span>${GD.esc(n)}: время вышло</span><i>Выключить</i>`; };

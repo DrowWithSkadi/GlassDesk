@@ -127,7 +127,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
         "look": { "accent": "ice" },
         "iconPack": "original", "pointerPack": "system", "customIcons": {},
         "dockAnimation": true, "dockPreview": true, "widgetOpacity": 100, "dockOpacity": 100,
-        "bar": { "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false },
+        "bar": { "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false, "quick":["search","tasks"] },
         "system": { "hideTaskbar": false, "autostart": true, "autoUpdate": true, "updateRepo": "DrowWithSkadi/GlassDesk" },
         "weather": { "city": "Йыхви", "name": "Йыхви", "lat": 59.3592, "lon": 27.4211 }
     })
