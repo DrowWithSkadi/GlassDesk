@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>GlassDesk bar</title>
 <link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="panels.css">
 <style>
   :root { --bh: 32px; }
   #bar { transform: translateY(-105%); transition: transform .24s var(--ease); will-change: transform; position: absolute; inset: 0 0 auto 0; height: var(--bh); display: flex; align-items: center; padding: 0 8px; font-size: 13px; font-weight: 550; color: #fff; }
@@ -83,11 +84,21 @@
   <div class="p l" id="b"></div>
   <div class="p" id="p">
     <div class="sl" id="sBri"><div class="h">Яркость<span></span></div><div class="r"><button tabindex="-1"></button><input type="range" min="1" max="100" aria-label="Яркость"></div></div>
-    <div class="sl" id="sVol"><div class="h">Громкость<span></span></div><div class="r"><button title="Выключить звук"></button><input type="range" min="0" max="100" aria-label="Громкость"></div></div>
     <button class="t" id="tBat"><span class="c"></span><div><b></b><small></small></div></button>
     <button class="t" id="tEs"><span class="c"></span><div><b>Энергосбережение</b><small></small></div></button>
-    <button class="t" id="tTray" title="На 12 секунд покажет панель задач Windows"><span class="c"></span><div><b>Трей Windows</b></div></button>
   </div>
+  <div class="p popover" id="activity">
+    <div class="popHead">Приложения<button id="taskRefresh">Обновить</button></div>
+    <div id="activityBody"></div>
+    <small>Запущенные программы из библиотеки GlassDesk. Нажми на значок, чтобы открыть приложение.</small>
+    <button class="t" id="taskManager">Диспетчер задач</button>
+  </div>
+  <div class="p popover" id="sound">
+    <div class="popHead">Звук<button id="mixRefresh">Обновить</button></div>
+    <div class="sl" id="sVol"><div class="h">Общая громкость<span></span></div><div class="r"><button title="Выключить звук"></button><input type="range" min="0" max="100" aria-label="Громкость"></div></div>
+    <small role="status" id="mixStatus"></small><div id="mixBody"></div>
+  </div>
+  <script src="controls.js"></script>
   <script src="tauri-api.js"></script>
   <script src="common.js"></script>
   <script src="icons.js"></script>
@@ -115,11 +126,11 @@
       const w = $('wifi'); w.hidden = c.wifi === false || s.wifi == null && !wf; w.classList.toggle('off', !wf); put(w, ln(wf ? 'wifi' : 'wifi0', 18) + nm(wf ? wf.name : 'Wi-Fi')); w.title = wf ? 'Wi-Fi: ' + wf.name : s.wifi === false ? 'Wi-Fi выключен' : 'Wi-Fi не подключён';
       const b = $('bt'); b.hidden = c.bt === false || s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17) + nm('Bluetooth')); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
       const br = $('bri'); br.hidden = c.bri === false || s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
-      const v = $('vol'); v.hidden = c.vol === false || !s.vol; if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
+      const v = $('vol'); v.hidden = c.vol === false; if(!s.vol)put(v,ln('vol0',18)); if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
       const bt = $('bat'); bt.hidden = c.bat === false || !s.bat;
       if (s.bat) { put(bt, `<span class="bat ${s.bat.es === 'on' ? 'es' : s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.es === 'on' ? 'Энергосбережение включено' : s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
       if (cur === 'w') drawWifi(); if (cur === 'b') drawBt();
-      if (cur !== 'p') return;
+      if (cur !== 'p' && cur !== 'sound') return;
       const sub = (n, t) => put(n.querySelector('small'), GD.esc(t));
       for (const [k, id, val, ic] of [['bri', 'sBri', s.bri, 'sun'], ['vol', 'sVol', s.vol && s.vol.v, s.vol ? volIc(s.vol) : 'vol1']]) {
         const n = $(id), i = n.querySelector('input'); n.hidden = val == null; if (val == null) continue;
@@ -135,7 +146,7 @@
     /* Питание: срабатывает сразу, без вопросов */
     const PW = ['sleep', 'restart', 'off'], pbtn = (k) => document.querySelector(`[data-pw="${k}"]`);
     let hs = '';
-    const BTN = { m: ['pw'], w: ['wifi'], b: ['bt'], p: ['bri', 'vol', 'bat'] };
+    const BTN = { m: ['pw'], w: ['wifi'], b: ['bt'], p: ['bri','bat'], sound:['vol'], activity:[] };
     function hits() {
       if (!api.setHitRects) return;
       const a = [{ x: 0, y: 0, w: innerWidth, h: 32 }];
@@ -153,10 +164,12 @@
       }
       if (old === 'w') { wi.ask = null; wi.pass = ''; wi.eye = false; keys(false); }
       if (old === 'b') { api.btScan(false); bl.found = []; bl.scan = false; }
+      loadControls(k);
       api.barOpen(!!k, ++seq);
       if (k === 'w') loadWifi(); if (k === 'b') loadBt();
       draw(); hits();
     }
+    const loadControls=barControls({active:()=>cur, close:()=>panel(null),hits});
     const flip = (k) => panel(cur === k ? null : k);
     let keyOn = false;
     const keys = (v) => { if (v !== keyOn) { keyOn = v; api.barFocus(v); } };
@@ -262,7 +275,7 @@
     $('bri').addEventListener('wheel', (e) => step('bri', e), { passive: false }); $('sBri').addEventListener('wheel', (e) => step('bri', e), { passive: false });
     $('sVol').querySelector('input').oninput = (e) => send('vol', +e.target.value);
     $('sBri').querySelector('input').oninput = (e) => send('bri', +e.target.value);
-    $('sVol').querySelector('.r button').onclick = () => { s.vol.mute = !s.vol.mute; hold.vol = Date.now() + 900; draw(); api.sysDo('mute'); };
+    $('sVol').querySelector('.r button').onclick = () => { if(!s.vol)return; s.vol.mute = !s.vol.mute; hold.vol = Date.now() + 900; draw(); api.sysDo('mute'); };
     for (const k in BTN) for (const i of BTN[k]) $(i).onclick = () => flip(k);
     $('lang').onclick = () => api.sysDo('lang');
     $('tEs').onclick = () => { if (esBusy || !s.bat) return; const on = s.bat.es === 'off' || !s.bat.es; if (esErr) { esErr = ''; panel(null); return api.sysDo('power'); } esBusy = true; draw(); api.sysDo('es:' + (on ? 1 : 0)); };
@@ -271,14 +284,14 @@
     $('prefs').onclick = () => { panel(null); api.openSettings('topbar'); };
     $('bell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
-    $('tTray').onclick = () => { panel(null); api.sysDo('peek'); };
     for (const k of PW) pbtn(k).onclick = () => { panel(null); api.sysDo('pw:' + k); };
     put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
-    put($('bell'), ln('bell', 17)); put($('tTray').querySelector('.c'), ln('tray', 18));
+    put($('bell'), ln('bell', 17));
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => { if (e.key === 'Escape') panel(null); });
     api.on('bar:close', () => panel(null));
     api.on('bar:vis', (v) => { if (!v) panel(null); body.classList.toggle('vis', v); });
+    if(GD.cfg.bar?.mode==='always')body.classList.add('vis');
     hits();
     api.on('sys', (v) => { const n = Date.now(), old = s; s = v || {}; if (hold.vol > n && old.vol) s.vol = old.vol; if (hold.bri > n) s.bri = old.bri; if (hold.wifi > n) s.wifi = old.wifi; if (hold.bt > n) s.bt = old.bt; draw(); });
     function renderQuick() {
@@ -286,10 +299,17 @@
         const b=document.createElement('button'), [label,icon]=GD.actions[id];
         b.title=label; b.className='b'; b.setAttribute('aria-label',label);
         b.innerHTML=ln(icon,17);
-        if(id==='tray')b.querySelector('svg').style.transform='rotate(-90deg)';
+        if(id==='tray'){
+          b.id='trayButton';
+          b.querySelector('svg').style.transform='rotate(-90deg)';
+          b.onclick=()=>flip('activity');
+          return b;
+        }
         b.onclick=()=>{panel(null);api.sysDo(id)};
         return b;
       }));
+      BTN.activity=$('trayButton')?['trayButton']:[];
+      if(cur==='activity'&&!BTN.activity.length)panel(null);
       draw(); hits();
     }
     renderQuick();

@@ -25,8 +25,9 @@ GD.init = async function () {
 /* Один цвет на всю программу: виджеты, панель, настройки */
 GD.ACCENTS = { sage: ['Шалфей', '197, 211, 172'], ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
 
+GD.panelStyles = [['glass','Стекло'],['ink','Графит'],['island','Капсула']];
 GD.actions = {
-  tray:['Скрытые значки Windows','chev'], manager:['Диспетчер задач','bar'],clipboard:['История буфера обмена','folder'],run:['Выполнить','sidebar'],
+  tray:['Приложения в фоне','chev'], manager:['Диспетчер задач','bar'],clipboard:['История буфера обмена','folder'],run:['Выполнить','sidebar'],
   search:['Поиск Windows','search'], tasks:['Все окна','widgets'],lib:['Приложения','packs'],
   explore:['Проводник','folder'],desktop:['Рабочий стол','home'],start:['Пуск','sidebar']
 };
@@ -97,6 +98,10 @@ GD.dockIcon = (it, pack = GD.cfg.iconPack) => {
 };
 GD.applyVars = function () {
   GD.tint(GD.cfg.iconTint);
+  for(const key of ['bar','dock']){
+    const style=GD.cfg[key]?.style;
+    document.documentElement.dataset[key+'Style']=GD.panelStyles.some(([id])=>id===style)?style:'glass';
+  }
   const g = GD.cfg.glass, r = document.documentElement;
   r.style.setProperty('--widget-opacity', (GD.cfg.widgetOpacity ?? 100) / 100);
   r.style.setProperty('--dock-opacity', (GD.cfg.dockOpacity ?? 100) / 100);

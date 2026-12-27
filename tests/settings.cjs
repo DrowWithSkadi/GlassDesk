@@ -12,11 +12,27 @@ const path=require('node:path');
       page.setDefaultTimeout(5000);
       await page.addInitScript(preview=>{
         const config={dock:{items:[{builtin:'files',id:'f',name:'Files'}],enabled:true,size:54,magnify:1.4},bar:{quick:['search','tasks'],opacity:92},system:{},widgets:[],effects:{},glass:{},pointerPack:'system'};
+        if(location.pathname.endsWith('/bar.html'))config.bar={mode:'always',quick:['tray']};
         window.calls=[];
         const handlers={};
         window.api={
-          getState:async()=>({config,preview,wallpaper:{},version:'test',sizes:{},types:{},presets:{}}),
+          getState:async()=>({config,preview,winPos:{x:0,y:0},wallpaper:{},version:'test',sizes:{},types:{},presets:{}}),
           on:(key,handler)=>handlers[key]=handler,
+          sysState:async()=>({vol:{v:42,mute:false}}),
+          barOpen:()=>{},
+          sysDo:action=>calls.push(['sys',action]),
+          activity:async id=>{
+            calls.push(['activity',id]);
+            return [{id:'test',name:'Player',background:true}];
+          },
+          mixer:async change=>{
+            calls.push(['mix',change]);
+            const choices=[{name:'Динамики',id:'a'},{name:'Наушники',id:'b'}];
+            return {output:choices,outputId:change.kind==='output'?change.id:'a',
+              input:[{id:'m',name:'USB Mic'},{id:'n',name:'Webcam'}],inputId:change.kind==='input'?change.id:'m',
+              mic:{name:'Микрофон',level:50,id:'m',mute:false},
+              apps:[{id:'p',name:'Player',level:40,mute:false}]};
+          },
           updateState:async()=>({status:'idle'}),
           setEditMode:v=>calls.push(['edit',v]),
           close:()=>calls.push(['close']),
@@ -59,6 +75,10 @@ const path=require('node:path');
       await page.waitForFunction(()=>calls.some(c=>c[0]==='cursor'));
       assert.deepEqual(await last(),['cursor','fluenta',4096,true]);
       await click('[data-s="topbar"]');
+      await click('[data-k="bar.mode"] [data-v="always"]');
+      assert.deepEqual(await last(),['set',{bar:{mode:'always'}}]);
+      await click('[data-k="bar.style"] [data-v="ink"]');
+      assert.deepEqual(await last(),['set',{bar:{style:'ink'}}]);
       await click('[data-quick="tray"]');
       assert.deepEqual(await last(),['set',{bar:{quick:['search','tasks','tray']}}]);
       await click('[data-quick="lib"]');
@@ -98,6 +118,24 @@ const path=require('node:path');
       for(const id of ['dock','system','home'])await click('[data-s="'+id+'"]');
       await click('#bClose');
       assert.deepEqual(await last(),['close']);
+      await page.setViewportSize({width:1120,height:520});
+      await page.goto('https://glassdesk.test/renderer/bar.html');
+      await click('#trayButton');
+      await click('.taskGrid button');
+      assert.deepEqual(await last(),['activity','test']);
+      assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='sys')),false);
+      await click('#vol');
+      await click('.device:first-child button');
+      await click('.device:first-child button:text-is("Наушники")');
+      await page.waitForFunction(()=>document.querySelector('.device b')?.textContent==='Наушники');
+      await click('.device:nth-child(2) button');
+      await click('.device:nth-child(2) button:text-is("Webcam")');
+      await page.waitForFunction(()=>document.querySelector('.device:nth-child(2) b')?.textContent==='Webcam');
+      await click('.channel button[aria-label="Без звука · Микрофон"]');
+      assert.deepEqual(await last(),['mix',{kind:'mic',id:'m',level:50,mute:true}]);
+      await page.locator('input[aria-label="Player"]').press('ArrowRight');
+      await page.waitForFunction(()=>calls.some(c=>c[0]==='mix'&&c[1].kind==='app'));
+      assert.deepEqual(await last(),['mix',{kind:'app',id:'p',level:41,mute:false}]);
       assert.deepEqual(errors,[]);
       console.log('Settings interactions passed, preview='+preview);
       await page.close();

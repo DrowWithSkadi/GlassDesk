@@ -156,16 +156,19 @@ View.wallpaper = () => {
 };
 
 /* ---------- Панель ---------- */
+const panelStyle = key=>row('Стиль панели',seg('data-k="'+key+'.style"',GD.cfg[key].style||'glass',GD.panelStyles));
 View.topbar = () => {
   const active=GD.quick();
-  return `<h2>Верхняя панель</h2><h3>Быстрые действия</h3>
+  return `<h2>Верхняя панель</h2><div class="box">
+    ${row('Когда показывать',seg('data-k="bar.mode"',GD.cfg.bar.mode||'auto',[['auto','У края экрана'],['always','Всегда']]),'Скрывается в полноэкранных приложениях')}
+    ${panelStyle('bar')}</div><h3>Быстрые действия</h3>
     <div class="box">${active.map((id,i)=>row(ln(GD.actions[id][1])+' '+GD.actions[id][0],
       `<button class="btn" data-quick="${id}" data-shift="-1" aria-label="Левее" ${i===0?'disabled':''}>←</button>
        <button class="btn" data-quick="${id}" data-shift="1" aria-label="Правее" ${i===active.length-1?'disabled':''}>→</button>
        <button class="btn" data-quick="${id}">Убрать</button>`)).join('')}</div>
     <div class="topic-list" style="margin-top:12px">${Object.keys(GD.actions).filter(k=>!active.includes(k)).map(k=>`<button class="btn" data-quick="${k}">+ ${GD.actions[k][0]}</button>`).join('')}</div>
       <h3>Системные элементы</h3><div class="box">
-    ${row('Показать верхнюю панель', sw('bar.enabled', 'Показать верхнюю панель'), 'Выключение ноутбука, заряд, громкость, яркость, Bluetooth, Wi-Fi и часы. Выезжает, когда подведёшь мышку к верхнему краю')}
+    ${row('Показать верхнюю панель', sw('bar.enabled', 'Показать верхнюю панель'), 'Выключение ноутбука, заряд, громкость, яркость, Bluetooth, Wi-Fi и часы')}
     ${row('Проценты рядом со значками', sw('bar.percent', 'Проценты рядом со значками'))}
     ${row('Название открытой программы', sw('bar.app', 'Название открытой программы'))}
     ${row('Язык клавиатуры', sw('bar.lang', 'Язык клавиатуры'))}
@@ -188,6 +191,7 @@ View.dock = () => {
   <h3>Когда показывать</h3><div class="picks c3">${pick('smart', 'Умно', 'Уходит, если мешает окну', '<div class="win"></div><div class="bar dn anim"></div>')}${pick('always', 'Всегда', 'Стоит поверх окон', '<div class="win"></div><div class="bar"></div>')}${pick('autohide', 'Прятать', 'Только у нижнего края', '<div class="bar dn anim"></div>')}</div>
   <p class="note">Спрятанная панель выезжает, если подвести мышку к нижнему краю экрана. В играх на весь экран она не мешает.</p>
   <h3>Вид</h3><div class="box">
+    ${panelStyle('dock')}
     ${row('Показывать панель', sw('dock.enabled', 'Показывать панель'))}
     ${row('Размер значков', range('dock.size', 36, 84, 1, 'px'))}
     ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
