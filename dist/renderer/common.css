@@ -17,6 +17,7 @@
 :root.st-dark { --tintc: 18, 18, 22; }
 
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+.crystal-icon {display:block;width:100%;height:100%;background-image:url('../assets/crystal.png');background-size:418% 418%;background-repeat:no-repeat;filter:drop-shadow(0 2px 3px #12223933)}
 body { font-family: var(--font); color: var(--fg); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; font-feature-settings: 'cv11', 'ss01', 'tnum'; }
 * { box-sizing: border-box; }
 button { font-family: inherit; }

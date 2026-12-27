@@ -894,14 +894,14 @@ fn win_min(window: WebviewWindow) { let _ = window.minimize(); }
 #[tauri::command]
 fn win_max(window: WebviewWindow) { if window.is_maximized().unwrap_or(false) { let _ = window.unmaximize(); } else { let _ = window.maximize(); } }
 #[tauri::command]
-fn pointer_set(app: AppHandle, name: String, pixels: Vec<u8>) -> Result<(),String> {
+fn pointer_set(app: AppHandle, name: String, pixels: Vec<u8>, hotspot: [u8;2]) -> Result<(),String> {
     let s = st(&app);
     if name == "system" {
         win::reset_pointer()?;
     } else {
         if name.len()>24 || !name.bytes().all(|b| b.is_ascii_lowercase()) { return Err("Invalid name".into()); }
         let path = s.data.join("pointer.cur");
-        std::fs::write(&path,win::cursor_file(&pixels)?).map_err(|e|e.to_string())?;
+        std::fs::write(&path,win::cursor_file(&pixels,hotspot)?).map_err(|e|e.to_string())?;
         win::set_pointer(&path)?;
     }
     let mut c = s.cfg.lock().unwrap();

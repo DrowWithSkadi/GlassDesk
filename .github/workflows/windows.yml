@@ -6,6 +6,12 @@ on:
 permissions:
   contents: read
 jobs:
+  settings:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: npm install --no-save --ignore-scripts playwright-core@1.56.1
+      - run: node tests/settings.cjs
   build:
     runs-on: windows-latest
     steps:

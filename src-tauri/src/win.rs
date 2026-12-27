@@ -39,11 +39,11 @@ pub fn set_pointer(path: &Path) -> Result<(), String> {
 }
 
 // Single 32-bit CUR image. The XOR bitmap and one-bit transparency mask are bottom-up.
-pub fn cursor_file(pixels: &[u8]) -> Result<Vec<u8>, String> {
-    if pixels.len() != 32*32*4 || !pixels.chunks_exact(4).any(|p| p[3] > 128) {
+pub fn cursor_file(pixels: &[u8], hotspot: [u8;2]) -> Result<Vec<u8>, String> {
+    if hotspot.iter().any(|v| *v>=32) || pixels.len() != 32*32*4 || !pixels.chunks_exact(4).any(|p| p[3] > 128) {
         return Err("Invalid cursor image".into());
     }
-    let mut bytes = vec![0,0,2,0,1,0,32,32,0,0,3,0,2,0];
+    let mut bytes = vec![0,0,2,0,1,0,32,32,0,0,hotspot[0],0,hotspot[1],0];
     for n in [4264u32,22,40,32,64,0x00200001,0,4224,0,0,0,0] {
         bytes.extend(n.to_le_bytes());
     }

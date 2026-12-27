@@ -47,7 +47,13 @@ GD.pointers = {
   moss:['Росток','#c1ef94','#1f402d','M3 2Q26 3 18 17Q6 24 3 2Z','M4 3L23 25M18 19Q28 20 27 13Q21 12 18 19'],
   coral:['Стрела','#ff806f','#4d2536','M3 2L9 24 12 14 22 10Z','M12 14L23 26M18 14L26 22']
 };
+GD.zen = {
+  zen:['Zen','default',11,8], mirror:['Зеркало','right_ptr',21,8],
+  hand:['Указатель','pointer',13,9], write:['Карандаш','pencil',6,25],
+  palm:['Ладонь','openhand',16,16], focus:['Прицел','crosshair',16,16]
+};
 GD.pointerURL = name => {
+  if(Object.hasOwn(GD.zen,name)) return '../assets/zen/'+GD.zen[name][1]+'.svg';
   const p=GD.pointers[name]; if (!p) return '';
   const [,fill,line,shape,detail='']=p;
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><g stroke="'+line+'" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path fill="'+fill+'" d="'+shape+'"/><path fill="none" stroke-width="1.4" d="'+detail+'"/></g></svg>';
@@ -73,6 +79,13 @@ GD.art = (it,pack) => {
   const match=Object.keys(dockArt).find(k=>k===it.builtin) ||
     [['telegram','telegram'],['discord','discord'],['steam','steam'],['spotify','spotify'],['code|studio','code'],['chrome|edge|firefox|opera|браузер','browser'],['chatgpt|claude|copilot|gemini','ai'],['music|музык','music']].find(([pattern])=>new RegExp(pattern,'i').test(it.name||''))?.[1];
   if (!match) return null;
+  if (pack==='crystal') {
+    const cells=['library','files','wsettings','settings','trash','browser','telegram','steam','discord','spotify','code','ai','music'];
+    const index=cells.indexOf(match);
+    if(index<0)return null;
+    const x=[16,322,628,937][index%4], y=[29,332,629,927][Math.floor(index/4)];
+    return '<span class="crystal-icon" style="background-position:'+x/954*100+'% '+y/954*100+'%"></span>';
+  }
   const [outline,cut,color]=dockArt[match];
   const wire=pack==='ice', paper=pack==='pop';
   const ink=wire?'#ecfaff':paper?color:'#f9f8ee';
@@ -86,7 +99,7 @@ GD.dockIcon = (it, pack = GD.cfg.iconPack) => {
   const custom = GD.cfg.customIcons?.[it.id];
   if (custom) return '<img draggable="false" alt="" src="' + GD.esc(custom) + '">';
   const original = it.icon ? '<img draggable="false" alt="" src="' + GD.esc(it.icon) + '">' : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
-  if (!['ice','noir','pop'].includes(pack)) return original;
+  if (!['crystal','ice','noir','pop'].includes(pack)) return original;
   return GD.art(it,pack) || original;
 };
 GD.applyVars = function () {
