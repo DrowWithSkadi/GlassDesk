@@ -24,6 +24,7 @@ const Themes = (() => {
       <div class="editionActions"><div><b>${scenes[scene][0]}</b>
         <small>Акцент «${scenes[scene][1]}» · Док 85% · ${sets[pack]}</small></div>
         ${undo?'<button id="themeUndo" class="btn">Отменить</button>':''}
+        <button id="themeWall" class="btn">Только обои</button>
         <button id="themeApply" class="btn pri">Применить тему</button>
       </div>
       <div role="status"></div>
@@ -55,9 +56,10 @@ const Themes = (() => {
         busy=true;
         update();
         try {
-          await api.theme(back?'undo':scene,pack);
+          const wallOnly=b.id==='themeWall';
+          await api.theme(back?'undo':scene,wallOnly?'wall':pack);
           undo=!back;
-          message=back?'Предыдущее оформление восстановлено.':'Тема применена.';
+          message=back?'Предыдущее оформление восстановлено.':wallOnly?'Обои установлены.':'Тема применена.';
           if(back)scene=pack=null;
         }catch(error){message=String(error);}
         finally{busy=false;}

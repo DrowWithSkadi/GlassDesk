@@ -1070,10 +1070,16 @@ fn apps_context(app: AppHandle, window: WebviewWindow, id: String) {
 fn launch_app(app_v: Value) { launch_app_value(&app_v); }
 #[tauri::command]
 async fn wall_catalog(topic: String, page: u32) -> Result<Value, String> {
-    if !matches!(topic.as_str(), "landscape"|"mountains"|"cityscape"|"minimalism"|"space"|"ocean"|"forest"|"cars"|"architecture"|"Japan") || !(1..=1000).contains(&page) {
+    if !matches!(topic.as_str(), "mist"|"moonlight"|"cozy"|"rain"|"koi"|"sakura"|"landscape"|"mountains"|"cityscape"|"minimalism"|"space"|"ocean"|"forest"|"cars"|"architecture"|"Japan") || !(1..=1000).contains(&page) {
         return Err("Invalid selection".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let topic = match topic.as_str() {
+            "mist" => "forest%20fog",
+            "koi" => "koi%20fish",
+            "sakura" => "cherry%20blossom",
+            other => other,
+        };
         let url = format!("https://wallhaven.cc/api/v1/search?q={topic}&categories=100&purity=100&atleast=1920x1080&ratios=landscape&sorting=toplist&page={page}");
         let bytes = curl(&["-q","-fsS","--max-time","18","--max-filesize","1048576",&url]).ok_or("Wallhaven unavailable")?;
         let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Bad response")?;

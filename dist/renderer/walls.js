@@ -1,5 +1,5 @@
 const Walls = (() => {
-  const topics = {landscape:'Пейзажи',mountains:'Горы',cityscape:'Город',minimalism:'Минимализм',space:'Космос',ocean:'Океан',forest:'Лес',cars:'Авто',architecture:'Архитектура',Japan:'Япония'};
+  const topics = {mist:'Лес в тумане',moonlight:'Лунный свет',cozy:'Уют',rain:'Дождь',koi:'Карпы кои',sakura:'Сакура',landscape:'Пейзажи',mountains:'Горы',cityscape:'Город',minimalism:'Минимализм',space:'Космос',ocean:'Океан',forest:'Лес',cars:'Авто',architecture:'Архитектура',Japan:'Япония'};
   let topic='landscape', page=1, request=0;
   const cache = new Map();
   function button(label, fn) {

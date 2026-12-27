@@ -28,7 +28,7 @@ const {pathToFileURL}=require('node:url');
             handlers.config(config);
           },
           theme:async(scene,pack)=>calls.push(['theme',scene,pack]),
-          wallCatalog:async()=>({items:[],last:1})
+          wallCatalog:async topic=>{calls.push(['catalog',topic]);return {items:[],last:1}}
         };
       },preview);
       await page.goto(pathToFileURL('dist/renderer/settings.html').href);
@@ -55,13 +55,18 @@ const {pathToFileURL}=require('node:url');
       assert.deepEqual(await last(),['theme','koi','graphite']);
       await click('#themeUndo');
       assert.equal((await last())[1],'undo');
+      await click('#themeWall');
+      assert.deepEqual(await last(),['theme','woods','wall']);
       await click('[data-s="packs"]');
       assert.equal(await page.locator('[data-pack="graphite"] .graphite').count(),16);
       await click('[data-pack="graphite"]');
       assert.deepEqual(await last(),['set',{iconPack:'graphite'}]);
       await click('[data-pack="crystal"]');
       assert.deepEqual(await last(),['set',{iconPack:'crystal'}]);
-      for(const id of ['dock','wallpaper','system','home'])await click('[data-s="'+id+'"]');
+      await click('[data-s="wallpaper"]');
+      await click('#wallTopics button:text-is("Лес в тумане")');
+      assert.deepEqual(await last(),['catalog','mist']);
+      for(const id of ['dock','system','home'])await click('[data-s="'+id+'"]');
       await click('#bClose');
       assert.deepEqual(await last(),['close']);
       assert.deepEqual(errors,[]);

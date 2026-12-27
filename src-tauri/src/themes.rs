@@ -21,7 +21,7 @@ pub async fn theme_set(app: AppHandle, scene: String, pack: String) -> Result<()
         }
         (original.clone(), old.clone())
     } else {
-        if !matches!(scene.as_str(), "woods" | "koi") || !matches!(pack.as_str(), "graphite" | "crystal") {
+        if !matches!(scene.as_str(), "woods" | "koi") || !matches!(pack.as_str(), "graphite" | "crystal" | "wall") {
             return Err("Неизвестная тема".into());
         }
         let dir = s.data.join("wall");
@@ -32,8 +32,14 @@ pub async fn theme_set(app: AppHandle, scene: String, pack: String) -> Result<()
             std::fs::write(&dst, asset.bytes()).map_err(|e| e.to_string())?;
         }
         let accent = if scene == "woods" { "sage" } else { "ice" };
-        (dst.clone(), json!({"wallpaper":{"mode":"file","file":dst}, "iconPack":pack,
-            "look":{"accent":accent}, "dockOpacity":85}))
+        let mut next = before.clone();
+        next["wallpaper"] = json!({"mode":"file","file":dst});
+        if pack != "wall" {
+            next["iconPack"] = json!(pack);
+            next["look"]["accent"] = json!(accent);
+            next["dockOpacity"] = json!(85);
+        }
+        (dst, next)
     };
     if current != dst && !win::change_wall_image(&dst) {
         return Err("Windows не удалось сменить фон".into());
