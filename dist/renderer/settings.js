@@ -3,7 +3,11 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ln = Icons.line, esc = GD.esc;
 
-const SECTIONS = [['home', 'Главная', 'home'], ['themes','Темы','wallpaper'], ['widgets', 'Виджеты', 'widgets'], ['glass', 'Стекло и цвет', 'glass'], ['wallpaper', 'Обои', 'wallpaper'], ['dock', 'Панель', 'dock'], ['topbar','Верхняя панель','bar'], ['effects', 'Эффекты', 'stars'], ['packs', 'Иконки', 'packs'], ['pointer', 'Курсоры', 'pointer'], ['system', 'Система', 'system']];
+const SECTIONS = [
+  ['home','Главная','home'],['themes','Темы','layers'],['wallpaper','Обои','wallpaper'],['packs','Иконки','packs'],
+  ['pointer','Курсоры','cursor'],['glass','Стекло и цвет','palette'],['widgets','Виджеты','widgets'],
+  ['topbar','Верхняя панель','top'],['dock','Нижняя панель','dock'],['effects','Эффекты','stars'],['system','Система','system']
+];
 const ALIAS = { welcome: 'home', about: 'system' };
 const WDESC = {
   clock: 'Крупное время и дата', analog: 'Циферблат с плавной стрелкой', calendar: 'Месяц, планы и расписание по ссылке', weather: 'Сейчас, по часам и на неделю',
@@ -22,6 +26,7 @@ function setK(path, v, delay = 0) {
   const keys = path.split('.'), patch = {}; let a = patch, b = GD.cfg;
   keys.forEach((k, i) => { if (i === keys.length - 1) { a[k] = v; b[k] = v; } else { a = a[k] = {}; b = b[k] || (b[k] = {}); } });
   GD.applyVars(); GD.updateGlass();
+  if(path.startsWith('bar.') && $('.barScene'))$('.barScene').innerHTML=topPreview();
   clearTimeout(tSet[path]);
   if (delay) tSet[path] = setTimeout(() => api.setConfig(patch), delay); else api.setConfig(patch);
 }
@@ -156,28 +161,43 @@ View.wallpaper = () => {
 };
 
 /* ---------- Панель ---------- */
-const panelStyle = key=>row('Стиль панели',seg('data-k="'+key+'.style"',GD.cfg[key].style||'glass',GD.panelStyles));
+const panelHeading=(key,name)=>`<div class="pageHeading"><h2>${name}</h2>${sw(key+'.enabled','Показывать · '+name)}</div>`;
+const panelStyle = key=>`<h3>Стиль панели</h3><div class="seg styleSet" data-k="${key}.style">
+  ${GD.panelStyles.map(([id,label])=>`<button data-v="${id}" class="${(GD.cfg[key].style||'glass')===id?'on':''}">
+    <span class="stylePhoto ${key}"><span>${key==='bar'?ln('up',14)+ln('search',14)+'<i></i>'+ln('wifi',14)+ln('vol2',14):['files','library','settings','trash'].map(builtin=>'<i>'+iconOf({builtin})+'</i>').join('')}</span></span>
+    <span class="optionName">${label}${ln('chosen',17)}</span></button>`).join('')}</div>`;
+function topPreview(){
+  const c=GD.cfg.bar;
+  const left=GD.quick().map(id=>GD.actions[id][1]);
+  const right=['wifi','bt','bri','vol','bat','bell','prefs'].filter(k=>c[k]===true)
+    .map(k=>({bri:'sun',vol:'vol2',bat:'power',prefs:'menuSettings'}[k]||k));
+  return `<div class="exampleBar" style="--opacity:${(c.opacity??92)/100}">
+    ${c.pw?ln('power',16):''}${left.map(k=>ln(k,16)).join('')}${c.app?'<b>GlassDesk</b>':''}<i></i>
+    ${c.lang?'RU':''}${right.map(k=>ln(k,16)+(c.percent&&k==='vol2'?' 62%':'')).join('')}${c.clock?' 15:42':''}</div>`;
+}
 View.topbar = () => {
   const active=GD.quick();
-  return `<h2>Верхняя панель</h2><div class="box">
+  return `${panelHeading('bar','Верхняя панель')}
+    <div class="barScene" aria-hidden="true">${topPreview()}</div>
+    <div class="box">
     ${row('Когда показывать',seg('data-k="bar.mode"',GD.cfg.bar.mode||'auto',[['auto','У края экрана'],['always','Всегда']]),'Скрывается в полноэкранных приложениях')}
-    ${panelStyle('bar')}</div><h3>Быстрые действия</h3>
-    <div class="box">${active.map((id,i)=>row(ln(GD.actions[id][1])+' '+GD.actions[id][0],
-      `<button class="btn" data-quick="${id}" data-shift="-1" aria-label="Левее" ${i===0?'disabled':''}>←</button>
-       <button class="btn" data-quick="${id}" data-shift="1" aria-label="Правее" ${i===active.length-1?'disabled':''}>→</button>
+    ${row('Непрозрачность фона', range('bar.opacity', 0, 100, 1, 'pct'))}</div>
+    ${panelStyle('bar')}
+    <h3>Быстрые действия</h3>
+    <div class="box actionsList">${active.map((id,i)=>row(ln(GD.actions[id][1],18)+' '+GD.actions[id][0],
+      `<button class="btn" data-quick="${id}" data-shift="-1" aria-label="Левее · ${GD.actions[id][0]}" ${i===0?'disabled':''}>${ln('previous',17)}</button>
+       <button class="btn" data-quick="${id}" data-shift="1" aria-label="Правее · ${GD.actions[id][0]}" ${i===active.length-1?'disabled':''}>${ln('next',17)}</button>
        <button class="btn" data-quick="${id}">Убрать</button>`)).join('')}</div>
-    <div class="topic-list" style="margin-top:12px">${Object.keys(GD.actions).filter(k=>!active.includes(k)).map(k=>`<button class="btn" data-quick="${k}">+ ${GD.actions[k][0]}</button>`).join('')}</div>
-      <h3>Системные элементы</h3><div class="box">
-    ${row('Показать верхнюю панель', sw('bar.enabled', 'Показать верхнюю панель'), 'Выключение ноутбука, заряд, громкость, яркость, Bluetooth, Wi-Fi и часы')}
+    <div class="topic-list addActions">${Object.keys(GD.actions).filter(k=>!active.includes(k)).map(k=>`<button class="btn" data-quick="${k}">${ln('plus',15)}${GD.actions[k][0]}</button>`).join('')}</div>
+    <h3>Системные элементы</h3><div class="box">
     ${row('Проценты рядом со значками', sw('bar.percent', 'Проценты рядом со значками'))}
     ${row('Название открытой программы', sw('bar.app', 'Название открытой программы'))}
     ${row('Язык клавиатуры', sw('bar.lang', 'Язык клавиатуры'))}
-    ${row('Непрозрачность фона', range('bar.opacity', 0, 100, 1, 'pct'))}
     ${row('Питание', sw('bar.pw', 'Питание'))}
     ${row('Wi-Fi', sw('bar.wifi', 'Wi-Fi'))}
     ${row('Bluetooth', sw('bar.bt', 'Bluetooth'))}
     ${row('Яркость', sw('bar.bri', 'Яркость'))}
-    ${row('Громкость', sw('bar.vol', 'Громкость'))}
+    ${row('Звук и микшер', sw('bar.vol', 'Звук и микшер'))}
     ${row('Аккумулятор', sw('bar.bat', 'Аккумулятор'))}
     ${row('Уведомления', sw('bar.bell', 'Уведомления'))}
     ${row('Настройки GlassDesk', sw('bar.prefs', 'Настройки GlassDesk'))}
@@ -187,12 +207,11 @@ View.topbar = () => {
 View.dock = () => {
   const d = GD.cfg.dock, md = d.mode || 'smart';
   const pick = (v, t, n, th) => `<button class="pick ${md === v ? 'on' : ''}" data-mode="${v}"><div class="th">${th}</div><b>${t}</b><small>${n}</small></button>`;
-  return `<h2>Панель</h2><div class="stage dk"><div class="w" style="background-position:center 85%"></div><div class="hint">Проведи мышкой по значкам</div><div class="bar2" id="bar2">${d.items.slice(0, 11).map((i) => `<i>${iconOf(i)}</i>`).join('')}</div></div>
+  return `${panelHeading('dock','Нижняя панель')}<div class="stage dk"><div class="w" style="background-position:center 85%"></div><div class="hint">Проведи мышкой по значкам</div><div class="bar2" id="bar2">${d.items.slice(0, 11).map((i) => `<i>${iconOf(i)}</i>`).join('')}</div></div>
   <h3>Когда показывать</h3><div class="picks c3">${pick('smart', 'Умно', 'Уходит, если мешает окну', '<div class="win"></div><div class="bar dn anim"></div>')}${pick('always', 'Всегда', 'Стоит поверх окон', '<div class="win"></div><div class="bar"></div>')}${pick('autohide', 'Прятать', 'Только у нижнего края', '<div class="bar dn anim"></div>')}</div>
   <p class="note">Спрятанная панель выезжает, если подвести мышку к нижнему краю экрана. В играх на весь экран она не мешает.</p>
-  <h3>Вид</h3><div class="box">
-    ${panelStyle('dock')}
-    ${row('Показывать панель', sw('dock.enabled', 'Показывать панель'))}
+  ${panelStyle('dock')}
+  <h3>Значки</h3><div class="box">
     ${row('Размер значков', range('dock.size', 36, 84, 1, 'px'))}
     ${row('Увеличение под мышкой', range('dock.magnify', 1, 2.2, 0.05, 'mag'))}
     ${row('Сворачивание в значок', sw('dockAnimation', 'Сворачивание в значок'), 'При нажатии на активную программу в доке. Учитывает системное ограничение анимации')}
@@ -238,11 +257,12 @@ View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обнов�
 function renderNav() {
   const i = Math.max(0, SECTIONS.findIndex((s) => s[0] === cur)), nav = $('#nav');
   if (!nav.children.length) {
-    nav.innerHTML = '<i id="pill"></i>' + SECTIONS.map(([id, n, ic]) => `<a data-s="${id}" tabindex="0" title="${n}">${ln(ic, 20)}<span>${n}</span></a>`).join('');
-    $$('a', nav).forEach((a) => { a.onclick = () => go(a.dataset.s); a.onkeydown = (e) => { if (e.key === 'Enter') go(a.dataset.s); }; });
+    nav.innerHTML = '<i id="pill"></i>' + SECTIONS.map(([id, n, ic]) => `<a role="button" aria-label="${n}" data-s="${id}" tabindex="0" title="${n}">${ln(ic, 20)}<span>${n}</span></a>`).join('');
+    $$('a', nav).forEach((a) => { a.onclick = () => go(a.dataset.s); a.onkeydown = (e) => { if (e.key === 'Enter'||e.key===' '){e.preventDefault();go(a.dataset.s)} }; });
   }
   $$('a', nav).forEach((a) => {
     a.classList.toggle('on', a.dataset.s === cur);
+    if(a.dataset.s===cur)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
     const need = a.dataset.s === 'system' && ['available', 'ready'].includes(upd.status), b = $('.bdg', a);
     if (need && !b) a.insertAdjacentHTML('beforeend', '<i class="bdg"></i>'); if (!need && b) b.remove();
   });
@@ -286,7 +306,10 @@ function bind(root) {
     n.oninput = () => { const v = +n.value; fill(n); const l = $(`[data-for="${n.dataset.k}"]`, root); if (l) l.textContent = FMT[n.dataset.f](v); setK(n.dataset.k, v, 60); if (cur === 'dock') setupBar(); };
   });
   const segs = (s, f) => $$(s, root).forEach((g) => $$('button', g).forEach((b) => b.onclick = (e) => { e.preventDefault(); $$('button', g).forEach((x) => x.classList.toggle('on', x === b)); f(g, b.dataset.v); }));
-  segs('.seg[data-k]', (g, v) => setK(g.dataset.k, v));
+  const announce=group=>group.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.classList.contains('on'))));
+  root.querySelectorAll('.seg[data-k]').forEach(announce);
+  segs('.seg[data-k]', (g,v)=>{announce(g);setK(g.dataset.k,v)});
+  root.querySelectorAll('.row input[type=range]').forEach(n=>n.setAttribute('aria-label',n.closest('.row').dataset.t));
   segs('.seg[data-wsize]', (g, v) => api.updateWidget(g.dataset.wsize, { size: v }));
   segs('.seg[data-opt]', (g, v) => api.updateWidget(g.dataset.opt, { opts: { [g.dataset.f]: g.dataset.num ? +v : v } }));
   on('[data-add]', async (b) => { b.classList.add('ok'); b.innerHTML = ln('check', 15); b.style.display = 'grid'; b.style.placeItems = 'center'; await api.addWidget(b.dataset.add, b.dataset.size); });

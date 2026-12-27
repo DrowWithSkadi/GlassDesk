@@ -27,8 +27,8 @@ GD.ACCENTS = { sage: ['Шалфей', '197, 211, 172'], ice: ['Лёд', '186, 22
 
 GD.panelStyles = [['glass','Стекло'],['ink','Графит'],['island','Капсула']];
 GD.actions = {
-  tray:['Приложения в фоне','chev'], manager:['Диспетчер задач','bar'],clipboard:['История буфера обмена','folder'],run:['Выполнить','sidebar'],
-  search:['Поиск Windows','search'], tasks:['Все окна','widgets'],lib:['Приложения','packs'],
+  tray:['Приложения в фоне','up'], manager:['Диспетчер задач','activity'],clipboard:['История буфера обмена','clipboard'],run:['Выполнить','terminal'],
+  search:['Поиск Windows','search'], tasks:['Все окна','windowIcon'],lib:['Приложения','packs'],
   explore:['Проводник','folder'],desktop:['Рабочий стол','home'],start:['Пуск','sidebar']
 };
 GD.quick = () => [...new Set((GD.cfg.bar?.quick || []).filter(id=>Object.hasOwn(GD.actions,id)))];

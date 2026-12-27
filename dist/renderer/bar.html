@@ -66,13 +66,14 @@
   .ft { justify-self: start; padding: 2px 5px; border: 0; background: none; color: rgba(255, 255, 255, .7); font: inherit; font-size: 12.5px; } .ft:hover { color: #fff; }
   .st-light { --ac: 186, 220, 245 !important; }
 </style>
+<link rel="stylesheet" href="ui.css">
 </head>
-<body>
+<body class="ui-bar">
   <div id="bar"><div id="bg"><i class="wall-align"></i></div>
     <button class="b" id="pw" title="Выключить, перезагрузить, спящий режим"></button><span id="quick" style="display:flex"></span><span id="app"></span><span class="sp"></span><button id="alarm" hidden></button>
     <button class="b" id="lang" title="Сменить язык"></button>
     <button class="b" id="wifi"></button><button class="b" id="bt"></button>
-    <button class="b" id="bri"></button><button class="b" id="vol"></button><button class="b" id="bat"></button>
+    <button class="b" id="bri"></button><button class="b" aria-label="Звук и микшер" id="vol"></button><button class="b" id="bat"></button>
     <span class="b" id="clock"></span><button class="b" id="prefs" hidden title="Настройки GlassDesk">⚙</button><button class="b" id="bell" title="Уведомления"></button>
   </div>
   <div class="p m" id="m">
@@ -90,7 +91,7 @@
   <div class="p popover" id="activity">
     <div class="popHead">Приложения<button id="taskRefresh">Обновить</button></div>
     <div id="activityBody"></div>
-    <small>Запущенные программы из библиотеки GlassDesk. Нажми на значок, чтобы открыть приложение.</small>
+    <small>Здесь собраны программы из библиотеки GlassDesk.</small>
     <button class="t" id="taskManager">Диспетчер задач</button>
   </div>
   <div class="p popover" id="sound">
@@ -126,7 +127,7 @@
       const w = $('wifi'); w.hidden = c.wifi === false || s.wifi == null && !wf; w.classList.toggle('off', !wf); put(w, ln(wf ? 'wifi' : 'wifi0', 18) + nm(wf ? wf.name : 'Wi-Fi')); w.title = wf ? 'Wi-Fi: ' + wf.name : s.wifi === false ? 'Wi-Fi выключен' : 'Wi-Fi не подключён';
       const b = $('bt'); b.hidden = c.bt === false || s.bt == null; b.classList.toggle('off', !s.bt); put(b, ln('bt', 17) + nm('Bluetooth')); b.title = s.bt ? 'Bluetooth включён' : 'Bluetooth выключен';
       const br = $('bri'); br.hidden = c.bri === false || s.bri == null; put(br, ln('sun', 17) + pc(s.bri)); br.title = 'Яркость: покрути колёсико';
-      const v = $('vol'); v.hidden = c.vol === false; if(!s.vol)put(v,ln('vol0',18)); if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Громкость: покрути колёсико'; }
+      const v = $('vol'); v.hidden = c.vol === false; if(!s.vol)put(v,ln('vol0',18)); if (s.vol) { put(v, ln(volIc(s.vol), 18) + pc(s.vol.v)); v.title = 'Звук и микшер · Колесо мыши меняет громкость'; }
       const bt = $('bat'); bt.hidden = c.bat === false || !s.bat;
       if (s.bat) { put(bt, `<span class="bat ${s.bat.es === 'on' ? 'es' : s.bat.ac ? 'ac' : s.bat.pct <= 20 ? 'low' : ''}"><i style="width:${(s.bat.pct / 100 * 19.8).toFixed(1)}px"></i>${s.bat.ac ? BOLT : ''}</span>` + pc(s.bat.pct)); bt.title = s.bat.es === 'on' ? 'Энергосбережение включено' : s.bat.ac ? 'Заряжается от сети' : 'Работает от батареи'; }
       if (cur === 'w') drawWifi(); if (cur === 'b') drawBt();
@@ -134,7 +135,11 @@
       const sub = (n, t) => put(n.querySelector('small'), GD.esc(t));
       for (const [k, id, val, ic] of [['bri', 'sBri', s.bri, 'sun'], ['vol', 'sVol', s.vol && s.vol.v, s.vol ? volIc(s.vol) : 'vol1']]) {
         const n = $(id), i = n.querySelector('input'); n.hidden = val == null; if (val == null) continue;
-        put(n.querySelector('.r button'), ln(ic, 19)); put(n.querySelector('.h span'), k === 'vol' && s.vol.mute ? 'Без звука' : val + '%');
+        put(n.querySelector('.r button'), ln(ic, 19));
+        if(k==='vol'){
+          n.querySelector('button').title=s.vol.mute?'Включить звук':'Выключить звук';
+          n.querySelector('button').setAttribute('aria-pressed',String(s.vol.mute));
+        } put(n.querySelector('.h span'), k === 'vol' && s.vol.mute ? 'Без звука' : val + '%');
         i.value = val; i.style.setProperty('--v', ((val - i.min) / (i.max - i.min) * 100) + '%');
       }
       const te = $('tEs'), es = s.bat && s.bat.es; te.hidden = !s.bat; te.classList.toggle('on', es === 'on' || es === 'wait');
@@ -157,7 +162,7 @@
     function panel(k) {
       if (k === cur) return;
       const old = cur; cur = k; hs = '';
-      for (const x in BTN) { $(x).classList.toggle('show', x === k); for (const i of BTN[x]) $(i).classList.toggle('on', x === k); }
+      for (const x in BTN) { $(x).classList.toggle('show', x === k); for (const i of BTN[x]) { $(i).classList.toggle('on', x === k); $(i).setAttribute('aria-expanded',String(x===k)); } }
       if (k && k !== 'm') { // окошко — под своей кнопкой
         const n = $(k), l = BTN[k].map((i) => $(i)).filter((x) => !x.hidden).map((x) => x.getBoundingClientRect()), c = l.length ? (l[0].left + l[l.length - 1].right) / 2 : innerWidth;
         n.style.right = 'auto'; n.style.left = Math.round(Math.max(10, Math.min(innerWidth - n.offsetWidth - 10, c - n.offsetWidth / 2))) + 'px';
@@ -171,6 +176,9 @@
     }
     const loadControls=barControls({active:()=>cur, close:()=>panel(null),hits});
     const flip = (k) => panel(cur === k ? null : k);
+    document.addEventListener('pointerdown',e=>{
+      if(cur && !e.target.closest('.p, .b, #alarm'))panel(null);
+    });
     let keyOn = false;
     const keys = (v) => { if (v !== keyOn) { keyOn = v; api.barFocus(v); } };
 
@@ -285,6 +293,7 @@
     $('bell').onclick = () => { panel(null); api.sysDo('notify'); };
     $('tBat').onclick = () => { panel(null); api.sysDo('power'); };
     for (const k of PW) pbtn(k).onclick = () => { panel(null); api.sysDo('pw:' + k); };
+    put($('prefs'),ln('menuSettings',18));
     put($('pw'), ln('power', 17)); put(pbtn('sleep').querySelector('.c'), ln('moon', 18)); put(pbtn('restart').querySelector('.c'), ln('refresh', 18)); put(pbtn('off').querySelector('.c'), ln('power', 18));
     put($('bell'), ln('bell', 17));
     addEventListener('contextmenu', (e) => e.preventDefault());
@@ -301,7 +310,7 @@
         b.innerHTML=ln(icon,17);
         if(id==='tray'){
           b.id='trayButton';
-          b.querySelector('svg').style.transform='rotate(-90deg)';
+          b.setAttribute('aria-controls','activity');
           b.onclick=()=>flip('activity');
           return b;
         }
