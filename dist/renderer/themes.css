@@ -1,0 +1,103 @@
+/* Настройки оформления. Примерка не меняет рабочий стол. */
+#winterShortcut {border:0;text-align:left;color:inherit;font:500 14px/1.4 var(--font)}
+#winterShortcut:hover {background:var(--hover)}
+#winterShortcut .t {width:100%;color:var(--accent)}
+#atelier {container-type:inline-size}
+#atelier .pageHeading {min-height:32px}
+#atelier button {transition:background .18s, border-color .18s, box-shadow .18s, transform .18s}
+#atelier .themeStrip {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+#atelier .themeStrip .edition {padding:4px;text-align:center;border-radius:13px;scroll-margin-top:12px}
+#atelier .themeStrip img {aspect-ratio:1.88;border-radius:9px}
+#atelier .themeStrip b {margin:7px 0 3px;display:block;font-size:12px;font-weight:550;line-height:1.4}
+#atelier .themeStrip [aria-pressed=true] {background:rgba(var(--ac),.11);color:var(--accent)}
+#atelier .themeStrip .edition::after {width:19px;line-height:19px;font-size:12px;top:8px;right:8px}
+#atelier .themeInfo {display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin:20px 2px 11px}
+#atelier .themeInfo h3 {margin:0;font-size:18px;letter-spacing:-.02em}
+#atelier .themeInfo>span,.wallCaption span+span {font-size:12px;color:var(--muted)}
+.themeStudio {display:grid;gap:16px;align-items:stretch}
+.themeStudio.winter {grid-template-columns:minmax(0,1fr) minmax(295px,39%)}
+.themePicture {min-width:0}
+.themeStudio .scene {container-type:inline-size;border-radius:16px;box-shadow:0 0 0 1px var(--rule)}
+.themeStudio .sceneImage {width:100%;aspect-ratio:16/9}
+.themeStudio:not(.winter) .sceneImage {max-height:clamp(240px,40vh,364px)}
+.themeStudio .sampleDock {max-width:96%;border-radius:16px;padding:5px 8px;gap:5px}
+.themeStudio .sampleDock>* {width:clamp(23px,8cqw,50px)}
+#snowSample {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#zoomWall {position:absolute;top:10px;right:10px;display:grid;place-items:center;width:32px;height:32px;
+  color:#fff;background:#12172088;border:1px solid #fff3;border-radius:10px;backdrop-filter:blur(14px)}
+#zoomWall:hover {background:#121720ca}
+.wallCaption {display:flex;justify-content:space-between;align-items:center;margin:10px 1px 8px;font-size:13px;font-weight:550}
+.wallCaption span+span {font-variant-numeric:tabular-nums;font-weight:400}
+.winterWalls {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
+.winterWalls button {position:relative;padding:0;background:#131820;border-radius:8px;border:0}
+.winterWalls img {display:block;width:100%;aspect-ratio:1.55;object-fit:cover;border-radius:inherit}
+.winterWalls button span {display:none;position:absolute;inset:0;place-items:center;background:#1017214f;border-radius:inherit}
+.winterWalls button span svg {background:var(--accent);border-radius:50%;width:19px;height:19px;color:var(--ink);padding:2px}
+.winterWalls [aria-pressed=true] {box-shadow:0 0 0 2px var(--accent)}
+.winterWalls [aria-pressed=true] span {display:grid}
+.winterWalls button:hover {transform:translateY(-2px);box-shadow:0 0 0 2px var(--accent)}
+.winterWalls button:focus-visible {outline-offset:3px}
+.winterSettings {display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;
+  background:linear-gradient(150deg,rgba(var(--ac),.11),var(--layer));font-size:13.5px;font-weight:500}
+#atelier.enterWinter .winterSettings {animation:winterIn .44s var(--ease) both}
+#atelier.enterWinter .winterWalls {animation:winterRise .42s .04s var(--ease) both}
+@keyframes winterIn {from {opacity:0;transform:translateX(32px)}}
+@keyframes winterRise {from {opacity:0;transform:translateY(12px)}}
+.snowControls {padding:0 17px;flex:1;display:grid;align-content:space-evenly}
+.snowLine,.snowRange label {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.snowLine b {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}
+.snowLine b svg,.snowRange output {color:var(--accent)}
+.snowControls>.snowLine {padding:13px 0}
+.snowRange {border-block:1px solid var(--rule);padding:13px 0 6px}
+.snowRange input[type=range] {display:block;width:100%;margin-top:5px}
+.snowRange output {font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.winterSettings small {display:block;color:var(--muted);font-size:12px;line-height:1.45;font-weight:400;margin-top:3px}
+.snowFriend {display:flex;gap:13px;align-items:center;border-top:1px solid var(--rule);padding:14px 16px}
+.snowFriend>div {flex:1}
+.snowFriend canvas {width:34%;aspect-ratio:1.14;border-radius:13px;
+  background:radial-gradient(ellipse at 63% 98%,#9fb5cf,#435774 92%);cursor:grab}
+.snowFriend small {margin-top:6px}
+.winterSettings :is(.snowRange,.snowLine):has(input:disabled),.snowFriend:has(input:not(:checked)) canvas,
+.snowFriend:has(input:disabled) canvas {opacity:.5}
+.winterSettings input:disabled {cursor:default}
+#atelier .themeActions {margin:16px 0;padding:10px}
+.themeButtons {display:grid;grid-template-columns:1.07fr 1.07fr .86fr;gap:8px}
+#atelier .themeButtons button {justify-content:center;height:auto;min-height:38px;white-space:normal;
+  line-height:1.25;padding:7px 8px;font-size:13px}
+#atelier .themeButtons svg {flex:none}
+#atelier [role=status] {text-align:center;overflow-wrap:anywhere}
+#atelier .themeIcons {grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#atelier .themeIcons .sheet {padding:6px;gap:5px}
+#atelier .themeIcons b {font-weight:550;font-size:13px}
+#atelier [data-t].hit {animation:hit 1.6s ease}
+.wallZoom {padding:0;width:min(94vw,148vh);border:1px solid var(--rule);border-radius:16px;
+  color:var(--fg);background:var(--surface);box-shadow:0 14px 64px #0007}
+.wallZoom::backdrop {background:#04080dd9;backdrop-filter:blur(12px)}
+.wallZoom img {display:block;object-fit:contain;max-height:calc(88vh - 60px);width:100%}
+.wallZoom>div {display:flex;gap:8px;align-items:center;padding:11px 14px}
+.wallZoom b {flex:1;font-size:14px;font-weight:550}
+.wallZoom button[data-step] {padding-inline:9px}
+@container(max-width:725px){
+  #atelier .themeStrip {gap:5px}
+  #atelier .themeStrip b {font-size:11px;font-weight:500}
+  #atelier .themeButtons button {font-size:12px;padding:6px}
+  #atelier .themeButtons svg {display:none}
+  #atelier .themeIcons {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .themeStudio.winter {gap:12px;grid-template-columns:minmax(0,1fr) minmax(260px,41%)}
+  .snowControls {padding:0 13px}
+  .snowControls>.snowLine {padding:9px 0}
+  .snowRange {padding:8px 0 4px}
+  .snowFriend {padding:10px 12px;gap:9px}
+  .snowFriend canvas {width:30%}
+  .winterSettings {font-size:13px}
+  .winterSettings small {font-size:11.5px}
+  .winterWalls {gap:5px}
+}
+@container(max-width:570px){
+  #atelier .themeStrip {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .themeStudio.winter {grid-template-columns:1fr}
+  .snowFriend canvas {max-width:100px}
+  #atelier .themeButtons {grid-template-columns:1fr 1fr}
+  #themeApply {grid-column:1/-1}
+  #atelier .themeIcons {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>GlassDesk dock</title>
 <link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="panels.css">
 <style>
   body { --s: 54px; }
   /* Панель стоит на месте раскладкой, а двигается только transform — видеокарта рисует всё без ступенек */
@@ -11,7 +12,7 @@
   #wrap.hidden { transform: translateY(calc(var(--s) + 48px)); opacity: 0; transition: transform .38s cubic-bezier(.5, 0, .75, .3), opacity .3s ease .06s; }
   #wrap.boot { transform: translateY(calc(var(--s) + 48px)); opacity: 0; transition: none; }
   .lib-on #wrap { opacity: 0; transform: translateY(40px); }
-  #dock { position: absolute; bottom: 10px; left: 0; pointer-events: auto; height: calc(var(--s) + 20px); border-radius: calc(var(--s) * .26 + 10px);
+  #dock { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); pointer-events: auto; height: calc(var(--s) + 20px); border-radius: calc(var(--s) * .26 + 10px);
     box-shadow: 0 16px 36px -14px rgba(0, 0, 0, .55), 0 1px 6px rgba(0, 0, 0, .16); }
   #items { position: absolute; left: 0; bottom: 20px; width: 0; height: 0; pointer-events: none; }
   .it { position: absolute; left: 0; bottom: 0; width: var(--big); height: var(--big); margin-left: calc(var(--big) / -2); transform-origin: 50% 100%; will-change: transform; pointer-events: auto; }
@@ -98,8 +99,9 @@
   .lb-empty { text-align: center; color: rgba(255, 255, 255, .65); font-size: 15px; margin-top: 60px; }
   @keyframes pop { from { opacity: 0; transform: translateY(10px); } }
 </style>
+<link rel="stylesheet" href="ui.css">
 </head>
-<body>
+<body class="ui-dock">
   <div id="wrap" class="boot"><div id="dock"></div><div id="items"></div><div id="mark"></div><div id="tip"></div></div>
   <div id="ghost"></div><div id="libTip"></div>
   <div id="lib">
@@ -169,7 +171,7 @@
       const width = L.w.toFixed(2) + 'px';
       if (L.cssWidth !== width || L.cssLeft !== L.x) {
         L.cssWidth = width; L.cssLeft = L.x; dock.style.width = width;
-        dock.style.transform = 'translate3d(' + L.x.toFixed(2) + 'px,0,0)';
+        // CSS keeps the background centered independently of hover events.
       }
       const big = Math.round(S * F);
       let sn = 0;
@@ -237,9 +239,10 @@
           if (to !== from) { L.its.splice(from, 1); L.its.splice(to, 0, o); }
           L.slide = true; kick();
         };
-        const up = () => {
+        const up = (event) => {
           n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
           if (!moved) {
+            if (event.type === "pointercancel") return;
             if (!run[id]) { n.classList.remove('hop'); void n.offsetWidth; n.classList.add('hop'); setTimeout(() => n.classList.remove('hop'), 700); }
             api.dockLaunch(id, matchMedia('(prefers-reduced-motion: reduce)').matches ? null : [o.x, innerHeight - BOT - GD.cfg.dock.size / 2]); return;
           }
@@ -363,9 +366,9 @@
     /* Прокрутка / свайп над доком открывает библиотеку */
     let wheelAcc = 0, wheelT;
     dock.addEventListener('wheel', (e) => {
-      if (libOn) return;
+      if(libOn || e.ctrlKey || Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
       e.preventDefault();
-      wheelAcc += Math.abs(e.deltaY);
+      wheelAcc += Math.abs(e.deltaY)*(GD.preciseWheel(e)?GD.scrollGain():e.deltaMode===1?32:1);
       clearTimeout(wheelT); wheelT = setTimeout(() => { wheelAcc = 0; }, 300);
       if (wheelAcc > 60) { wheelAcc = 0; api.libraryOpen(); }
     }, { passive: false });

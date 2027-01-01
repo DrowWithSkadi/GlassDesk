@@ -12,15 +12,26 @@ const FX = (() => {
   const on = (k) => !!cfg[k];
   const amt = (k, d = 50) => (cfg[k + 'Amount'] ?? d) / 100;
 
+  const hasBackground = () => on('aurora') || on('stars') || on('shooting') || on('rays') || on('fog') || on('dust');
+  const hasForeground = () => on('snow') || on('rain');
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const next = Math.min(window.devicePixelRatio || 1, multi ? 1.25 : 1.5);
+    if (W !== innerWidth || H !== innerHeight || next !== dpr) { fogImg = null; st.stars = []; }
+    dpr = next;
     W = innerWidth; H = innerHeight;
-    for (const [c, x] of [[cvB, ctxB], [cvF, ctxF]]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
-    fogImg = null; st.stars = [];
+    // Do not reserve a full-resolution backing store for inactive layers.
+    for (const [c, x, enabled] of [[cvB,ctxB,hasBackground()], [cvF,ctxF,hasForeground()]]) {
+      const w = enabled && !paused ? Math.max(1,Math.round(W*dpr)) : 1;
+      const h = enabled && !paused ? Math.max(1,Math.round(H*dpr)) : 1;
+      c.style.display = enabled && !paused ? '' : 'none';
+      if (c.width !== w) c.width = w;
+      if (c.height !== h) c.height = h;
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
   }
 
   /* ---------- Снег с оседанием ---------- */
-  const flake = (top) => ({ x: rnd(0, W), y: top ? rnd(-40, -5) : rnd(0, H), r: rnd(0.8, 3.1), s: rnd(0.45, 1.25), w: rnd(0, 6.28), o: rnd(0.4, 0.95) });
+  const flake = (top) => ({ vx: 0, vy: 0, x: rnd(0, W), y: top ? rnd(-40, -5) : rnd(0, H), r: rnd(0.8, 3.1), s: rnd(0.45, 1.25), w: rnd(0, 6.28), o: rnd(0.4, 0.95) });
   /* Сугроб лежит по настоящему контуру виджета, вместе со скруглением: у него есть «земля» (ground) и толщина снега
      по нормали к краю. Форма зависит только от самого виджета (id), поэтому не меняется от мышки и одинакова при каждом запуске. */
   const EDGE = 1.12;                                   // до какого угла (рад) снег заходит на скругление
@@ -97,7 +108,7 @@ const FX = (() => {
       p.seen = false; p.age += dt;
       const h = p.h, n = p.nb;
       if (p.age - (p.sm ?? (p.sm = p.age - p.seed * 0.5)) >= 6) { p.sm = p.age; for (let k = 0; k < n; k++) h[k] = h[k] * 0.96 + ((h[k - 1] ?? h[k]) + (h[k + 1] ?? h[k])) * 0.02; p.dirty = true; }
-      if (!p.cv || p === next || (p.dirty && (id === mine || now - p.brushed < 150) && now - (p.at || 0) > 60)) { p.dirty = false; p.at = now; renderPile(p); }
+      if (!p.cv || p === next || (p.dirty && (p.brushed === now || now - p.brushed < 36 || (id === mine && now - (p.at || 0) > 60)))) { p.dirty = false; p.at = now; renderPile(p); }
       p.a = Math.min(1, p.a + 0.05 * dt);
       if (p.empty) continue;
       ctx.globalAlpha = p.a;
@@ -106,38 +117,42 @@ const FX = (() => {
     }
   }
   // снежинка нарисована один раз, дальше только копируется
-  let dot = null, roll = null;
-  function brushSnow(piles, m, now) {
-    if (roll && (now - roll.at > 850 || !piles.includes(roll.p))) roll = null;
-    if (SM.drag || now - m.mt > 100 || m.mt === m.brushed) return;
-    m.brushed = m.mt;
-    for (const p of piles) {
-      if (m.x < p.r.x || m.x > p.r.x + p.r.w || Math.abs(m.y - surf(p, m.x)) > 19) continue;
-      const k = binOf(p, m.x);
-      if (!roll || roll.p !== p || Math.abs(roll.x - m.x) > 90)
-        roll = { p, x: m.x, mass: 0, angle: 0, at: now };
-      const prev = binOf(p, roll.x);
-      for (let j = Math.max(0, Math.min(k, prev)-2); j <= Math.min(p.nb-1, Math.max(k, prev)+2); j++) {
-        roll.mass = Math.min(484, roll.mass + p.h[j] * 1.25);
-        p.h[j] = 0;
-      }
-      roll.angle += (m.x - roll.x) / Math.max(4, Math.sqrt(roll.mass));
-      roll.x = m.x; roll.at = now;
-      p.dirty = true; p.brushed = now;
-      break;
+  let dot = null, brush = null;
+  const spray = [];
+  function sprayFrame(dt) {
+    for (let i = spray.length-1; i >= 0; i--) {
+      const q = spray[i];
+      q.age += dt;
+      if (q.age > 23) { spray.splice(i,1); continue; }
+      q.vy += .46 * dt; q.vx *= Math.pow(.95,dt);
+      q.x += q.vx * dt; q.y += q.vy * dt;
+      ctx.globalAlpha = Math.min(1,(23-q.age)/12);
+      ctx.drawImage(dot,q.x,q.y,q.r,q.r);
     }
+    ctx.globalAlpha = 1;
   }
-  function drawRoll(now) {
-    if (!roll || !roll.mass) return;
-    const r = Math.sqrt(roll.mass);
-    ctx.save();
-    ctx.globalAlpha = clamp((850 - now + roll.at) / 300, 0, 1);
-    ctx.translate(roll.x, surf(roll.p, roll.x) - r);
-    const g = ctx.createRadialGradient(-r*.35,-r*.45,0,0,0,r);
-    g.addColorStop(0,'white'); g.addColorStop(.72,'#eef7ff'); g.addColorStop(1,'#a1bddb');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill();
-    ctx.rotate(roll.angle); ctx.fillStyle = '#acc9de';
-    ctx.beginPath(); ctx.arc(r*.56,0,r*.11,0,Math.PI*2); ctx.fill(); ctx.restore();
+  // Sweep a narrow brush along the actual path between two frames.
+  function brushSnow(piles,m,now) {
+    if (SM.drag || now-m.mt>100) { brush=null; return; }
+    if(m.mt===m.brushed)return;
+    m.brushed=m.mt;
+    const a=brush && now-brush.at<100 && Math.hypot(m.x-brush.x,m.y-brush.y)<500 ? brush : m;
+    brush={x:m.x,y:m.y,at:now};
+    const dx=m.x-a.x,dy=m.y-a.y,len=dx*dx+dy*dy;
+    const radius=13;
+    for(const p of piles){
+      const first=binOf(p,Math.min(a.x,m.x)-radius);
+      const last=binOf(p,Math.max(a.x,m.x)+radius);
+      for(let j=first;j<=last;j++){
+        if(p.h[j]<=0)continue;
+        const x=p.r.x+(j+.5)*p.r.w/p.nb, y=surf(p,x);
+        const t=len?clamp(((x-a.x)*dx+(y-a.y)*dy)/len,0,1):0;
+        if(Math.hypot(x-a.x-t*dx,y-a.y-t*dy)>radius)continue;
+        if(p.h[j]>.25 && spray.length<90)
+          spray.push({x,y,vx:rnd(-1,1)+clamp(dx*.1,-5,5),vy:rnd(-3,-1),age:0,r:rnd(1,3)});
+        p.h[j]=0;p.dirty=true;p.brushed=now;
+      }
+    }
   }
   function drawSnow(dt) {
     if (!dot) { dot = document.createElement('canvas'); dot.width = dot.height = 12; const x = dot.getContext('2d'); x.fillStyle = '#fff'; x.arc(6, 6, 5.8, 0, 6.283); x.fill(); }
@@ -147,18 +162,28 @@ const FX = (() => {
     const settle = cfg.snowSettle !== false;
     const rects = settle ? getRects() : [];
     const piles = rects.map(pileFor);
-    const now = performance.now(), m = SM.mouse, gust = Math.max(0, 1 - (now - m.mt) / 280);
-    if (settle) brushSnow(piles, m, now); else roll = null;
+    const now = performance.now(), m = SM.mouse;
+    const gust = now-m.mt < 100 && m.mt !== m.lastImpulse && m.px != null;
+    const dx = m.x-m.px, dy = m.y-m.py;
+    const length2 = dx*dx + dy*dy;
+    const fade = Math.pow(.92, dt);
+    m.lastImpulse = m.mt; m.px = m.x; m.py = m.y;
+    if (settle) brushSnow(piles, m, now); else brush = null;
     ctx.fillStyle = '#fff';
     for (const f of st.snow) {
       const py = f.y;
       f.y += f.s * 1.7 * dt; f.w += 0.025 * dt; f.x += Math.sin(f.w) * 0.5 * dt;
-      if (gust && Math.abs(f.x - m.x) < 105 && Math.abs(f.y - m.y) < 105) {
-        const dx = f.x - m.x, dy = f.y - m.y;
-        const force = Math.max(0, 1 - (dx*dx + dy*dy) / 11025) * gust * dt;
-        f.x += (dx*.024 - dy*.09 + clamp(m.vx,-50,50)*.07) * force;
-        f.y += (dy*.024 + dx*.09 - 1.6) * force;
+      // Transfer motion once per swept segment, then integrate independent velocity.
+      if (gust && length2 > 0 && length2 < 250000) {
+        const a = clamp(((f.x-m.x)*dx + (f.y-m.y)*dy)/length2, -1, 0);
+        const rx = f.x-m.x-a*dx, ry = f.y-m.y-a*dy;
+        const weight = Math.max(0, 1-(rx*rx+ry*ry)/8100);
+        const impulse = .16 * weight * weight / Math.max(dt,.5);
+        f.vx = clamp(f.vx + (dx-f.vx*dt)*impulse, -16,16);
+        f.vy = clamp(f.vy + (dy-f.vy*dt)*impulse, -16,16);
       }
+      f.x += f.vx*dt; f.y += f.vy*dt;
+      f.vx *= fade; f.vy *= fade;
       if (f.x < -5) f.x += W + 10;
       if (f.x > W + 5) f.x -= W + 10;
       if (settle && f.r > 1.2) {
@@ -176,7 +201,7 @@ const FX = (() => {
       ctx.drawImage(dot, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
     }
     ctx.globalAlpha = 1;
-    if (settle) { drawPiles(dt); drawRoll(now); }
+    if (settle) { drawPiles(dt); sprayFrame(dt); } else spray.length = 0;
     if (settle && cfg.snowman !== false) drawSnowman(dt, performance.now());
     else if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); }
   }
@@ -1138,23 +1163,27 @@ const FX = (() => {
     }
   }
 
-  function anyOn() { return ['snow', 'rain', 'fog', 'stars', 'shooting', 'aurora', 'rays', 'dust'].some(on); }
+  function anyOn() { return hasForeground() || hasBackground(); }
 
-  let gap = 14, avg = 16, late = 0, backOn = null, paused = false;
-  function frame(now) {
-    if (!running) return;
+  let gap = 14, avg = 16, late = 0, paused = false, multi = false, queued = false;
+  function schedule() {
+    if (!running || queued) return;
+    queued = true;
     requestAnimationFrame(frame);
-    if (now - last < gap) return;
+  }
+  function frame(now) {
+    queued = false;
+    if (!running) return;
+    schedule();
+    if (!W || !H || now - last < (multi ? Math.max(31,gap) : gap)) return;
     const ms = now - last, dt = Math.min(3, ms / 33.3);
     last = now;
     // ноутбук не успевает 60 кадров — переходим на ровные 30, это плавнее, чем рывки
     if (gap < 30 && ms < 400) { avg += (ms - avg) * 0.02; if (avg > 25 && ++late > 90) gap = 31; else if (avg <= 25) late = 0; }
     const t = now - t0;
     // пустой задний слой вообще выключен — видеокарте не нужно его складывать
-    const back = on('aurora') || on('stars') || on('shooting') || on('rays') || on('fog') || on('dust');
-    if (back !== backOn) { backOn = back; cvB.style.display = back ? '' : 'none'; }
-    if (back) ctxB.clearRect(0, 0, W, H);
-    ctxF.clearRect(0, 0, W, H);
+    if (hasBackground()) ctxB.clearRect(0, 0, W, H);
+    if (hasForeground()) ctxF.clearRect(0, 0, W, H);
     ctx = ctxB; // задний слой — за виджетами
     if (on('aurora')) drawAurora(t);
     if (on('stars')) drawStars(t);
@@ -1170,21 +1199,29 @@ const FX = (() => {
   return {
     init(back, front, rectsFn) {
       cvB = back; ctxB = back.getContext('2d'); cvF = front; ctxF = front.getContext('2d'); ctx = ctxB; getRects = rectsFn;
+      for (const layer of [cvB, cvF]) layer.addEventListener?.('contextrestored', resize);
       resize(); addEventListener('resize', resize); initMan();
     },
-    sync(effects) {
+    sync(effects, screens = 1) {
+      multi = screens > 1;
       cfg = effects || {};
-      if (!on('snow')) { roll = null; st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
+      resize();
+      if (!on('snow')) { brush = null; spray.length = 0; st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
       if (!on('rain')) st.rain = [];
       if (!on('dust')) st.dust = [];
-      if (anyOn() && !running && !paused) { running = true; last = 0; requestAnimationFrame(frame); }
-      else if (!anyOn() && running) { running = false; ctxB && ctxB.clearRect(0, 0, W, H); ctxF && ctxF.clearRect(0, 0, W, H); }
+      if (anyOn() && !running && !paused) { running = true; last = 0; schedule(); }
+      else if (!anyOn()) running = false;
     },
-    // стол закрыт окном — замираем и не тратим ничего; откроется — продолжаем с того же места
-    pause(v) { if (v === paused) return; paused = v; if (v) running = false; else if (anyOn() && !running) { running = true; last = performance.now() - 16; requestAnimationFrame(frame); } },
+    pause(v) {
+      if (v === paused) return;
+      paused = v;
+      resize();
+      running = !paused && anyOn();
+      if (running) { last = performance.now() - 34; schedule(); }
+    },
     resetPile(id) { st.piles.delete(id); },
     // прямоугольник вокруг Снежка — чтобы по нему можно было кликнуть
-    manRect() { return SM.s && SM.rect ? SM.rect : null; },
+    manRect() { return !paused && SM.s && SM.rect ? SM.rect : null; },
     cursor(x, y) { cursorAt(x, y); },
     _man() { return SM; },
     _st() { return st; },

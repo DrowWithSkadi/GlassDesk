@@ -7,7 +7,88 @@ const GD = {
   emit(ev, ...a) { (this._h[ev] || []).forEach((f) => { try { f(...a); } catch (e) { console.error(e); } }); },
 };
 
+// WebView2 exposes high-resolution two-finger gestures as small pixel deltas.
+GD.preciseWheel = e => !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey &&
+  e.deltaMode===0 && Math.abs(e.deltaY)>0 && Math.abs(e.deltaY)<48 && Math.abs(e.deltaY)>Math.abs(e.deltaX);
+GD.scrollGain = () => Math.min(4,Math.max(1,(Number(GD.cfg?.scrollSpeed)||200)/100));
+GD.scrollGesture = e => {
+  if(e.defaultPrevented || !e.cancelable || !GD.preciseWheel(e) || GD.scrollGain()===1)return;
+  for(const node of e.composedPath()){
+    if(!(node instanceof HTMLElement)||node.scrollHeight<=node.clientHeight+1)continue;
+    if(!['auto','scroll'].includes(getComputedStyle(node).overflowY))continue;
+    if(e.deltaY<0?node.scrollTop<=0:node.scrollTop+node.clientHeight>=node.scrollHeight-1)continue;
+    e.preventDefault();
+    node.scrollBy({top:e.deltaY*GD.scrollGain(),behavior:'instant'});
+    return;
+  }
+};
+// Existing settings have no screen property and belong to the primary display.
+GD.widgetsFor = (screen = 0) => GD.cfg.widgets.filter(w => (w.screen ?? 0) === screen);
+
+// Coordinates belong to the monitor's saved layout. During a resolution or DPI
+// change, solve collisions in a temporary layout without writing back to config.
+GD.widgetLayout = function (widgets, sizes, width, height) {
+  const boxes = widgets.map(item => {
+    const [w,h] = sizes[item.size] || sizes.small;
+    return {id:item.id,x:Math.round(+item.x||0),y:Math.round(+item.y||0),w,h};
+  });
+  const result = new Map();
+  const right = boxes.reduce((max,b)=>Math.max(max,b.x+b.w),0);
+  const bottom = boxes.reduce((max,b)=>Math.max(max,b.y+b.h),0);
+  // Preserve deliberate overlaps and the 20px edge allowance used in edit mode.
+  if (right <= width+20 && bottom <= height+20 && boxes.every(b=>b.x>=-20 && b.y>=-20)) {
+    for (const {id,x,y} of boxes) result.set(id,{x,y});
+    return result;
+  }
+  const gap = 10;
+  const placed = [];
+  const fit = (p, edge, available, size) => {
+    const limit = Math.max(0,available-size);
+    const margin = Math.min(12,Math.floor(limit/2));
+    const max = limit-margin;
+    const target = edge <= available ? p : margin + p*(max-margin)/Math.max(1,edge-size);
+    return Math.max(margin,Math.min(max,Math.round(target)));
+  };
+  boxes.sort((a,b)=>b.w*b.h-a.w*a.h || a.y-b.y || a.x-b.x);
+  for (const box of boxes) {
+    const {w,h,id} = box, maxX = Math.max(0,width-w), maxY = Math.max(0,height-h);
+    const tx = fit(box.x,right,width,w), ty = fit(box.y,bottom,height,h);
+    let best = {x:tx,y:ty}, score = Infinity;
+    // At every possible horizontal boundary, merge forbidden Y intervals.
+    // The nearest free point is either the target or on a widget edge.
+    for (const space of [gap,0]) {
+      const xs = new Set([tx,0,maxX]);
+      for (const p of placed) { xs.add(p.x+p.w+space); xs.add(p.x-w-space); }
+      for (const x of xs) {
+        const dx = (x-tx)**2;
+        if (x<0 || x>maxX || dx>=score) continue;
+        const consider = (lo,hi) => {
+          if (hi<lo) return;
+          const y = Math.max(lo,Math.min(ty,hi));
+          const distance = dx+(y-ty)**2;
+          if (distance<score) { score=distance; best={x,y}; }
+        };
+        let y=0;
+        for (const p of placed) {
+          if (x+w+space<=p.x || p.x+p.w+space<=x) continue;
+          consider(y,Math.min(maxY,p.y-h-space));
+          y = Math.max(y,p.y+p.h+space);
+          if (y>maxY) break;
+        }
+        consider(y,maxY);
+        if (!score) break;
+      }
+      if (Number.isFinite(score)) break;
+    }
+    result.set(id,best);
+    placed.push({...best,w,h});
+    placed.sort((a,b)=>a.y-b.y);
+  }
+  return result;
+};
+
 GD.init = async function () {
+  document.addEventListener('wheel', GD.scrollGesture,{passive:false});
   const s = await api.getState();
   GD.state = s; GD.cfg = s.config; GD.winPos = s.winPos; GD.editMode = s.editMode;
   GD.display = s.wallpaper.display || GD.display;
@@ -23,33 +104,97 @@ GD.init = async function () {
 };
 
 /* Один цвет на всю программу: виджеты, панель, настройки */
-GD.ACCENTS = { ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
+GD.ACCENTS = { sage: ['Шалфей', '197, 211, 172'], ice: ['Лёд', '186, 220, 245'], white: ['Белый', '255, 255, 255'], violet: ['Фиалка', '196, 170, 255'], mint: ['Мята', '160, 232, 200'], peach: ['Персик', '255, 196, 160'], rose: ['Роза', '255, 172, 190'] };
 
-GD.pointers = {
-  frost: ['#e1faff','#166078','M3 2L8 27L13 18L24 15Z'],
-  plum: ['#422e65','#ffe0ff','M3 2L4 25L10 19L15 29L20 26L15 17L25 16Z'],
-  lime: ['#d4ff66','#183b36','M3 2L9 26L13 15L25 12Z']
+GD.panelStyles = [['glass','Стекло'],['ink','Графит'],['island','Капсула']];
+GD.actions = {
+  tray:['Приложения в фоне','up'], manager:['Диспетчер задач','activity'],clipboard:['История буфера обмена','clipboard'],run:['Выполнить','terminal'],
+  search:['Поиск Windows','search'], tasks:['Все окна','windowIcon'],lib:['Приложения','packs'],
+  explore:['Проводник','folder'],desktop:['Рабочий стол','home'],start:['Пуск','sidebar']
 };
-GD.pointerURL = (name) => {
-  const p = GD.pointers[name];
-  if (!p) return '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><path d="${p[2]}" fill="${p[0]}" stroke="${p[1]}" stroke-width="2" stroke-linejoin="round"/></svg>`;
-  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+GD.quick = () => [...new Set((GD.cfg.bar?.quick || []).filter(id=>Object.hasOwn(GD.actions,id)))];
+GD.gallery = {night:'Полночь',smoke:'Дымчатое стекло',solar:'Дуэт',lucide:'Линия',pixelarticons:'Пиксель',fluent:'Объекты',graphite:'Графит',crystal:'Кристалл'};
+GD.cursors = {"ice":["Bibata Ice",55,17,256],
+  "classic":["Bibata Classic",55,17,256],
+  "mac":["macOS",80,38,256],
+  "breeze":["BreezeX Light",69,30,257],
+  "pink":["Fuchsia",33,33,257],
+  "amber":["Bibata Amber",55,17,256],
+  "rose":["Rosé Pine",57,30,200],
+  "dawn":["Rosé Dawn",57,30,200],
+  "fpop":["Fuchsia Pop",128,16,257],
+  "white":["macOS White",128,36,256],
+  "left":["BreezeX Left",181,30,257],
+  "right":["Bibata Left",204,17,256],
+  "hand":["macOS Hand",92,53,257],
+  "link":["BreezeX Hand",117,36,257],
+  "pen":["macOS Pencil",37,218,257],
+  "pipette":["BreezeX Pick",53,201,257],
+  "target":["Fuchsia Aim",128,128,257],
+  "cross":["macOS Cross",128,128,257],
+  "dot":["Google Dot",100,100,200],
+  "pirate":["Rosé Pirate",100,100,200]};
+GD.pointerURL=id=>Object.hasOwn(GD.cursors,id)?'../assets/pointers/'+id+'.svg':'';
+GD.hotspot=(id,size)=>{
+  const [,x,y,n]=GD.cursors[id];
+  return [x,y].map(v=>Math.min(size-1,Math.round(v*size/n)));
+};
+GD.sprite = (pack,i) => {
+  const layout={
+    night:[284,[45,338,631,925],[62,352,643,932]],
+    smoke:[288,[21,325,627,935],[48,346,649,947]],
+    graphite:[290,[22,325,634,942],[35,337,643,940]],
+    crystal:[300,[16,322,628,937],[29,332,629,927]]
+  }[pack];
+  if(!layout)return '<img class="galleryGlyph" draggable="false" alt="" src="../assets/gallery/'+pack+'-'+i+'.svg">';
+  const [size,x,y]=layout,d=1254-size;
+  return '<span class="crystal-icon '+pack+'" style="background-image:url(../assets/'+pack+'.png);background-size:'+125400/size+'%;background-position:'+x[i%4]/d*100+'% '+y[Math.floor(i/4)]/d*100+'%"></span>';
+};
+GD.tint = color => {
+  const root=document.documentElement;
+  if(!/^#[a-f0-9]{6}$/i.test(color)){root.style.removeProperty('--iconTone');return}
+  let filter=document.getElementById('gdTone');
+  if(!filter){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.style.cssText='position:absolute;width:0;height:0;pointer-events:none';
+    svg.innerHTML='<filter id="gdTone" color-interpolation-filters="sRGB"><feColorMatrix type="matrix"/></filter>';
+    document.body.append(svg); filter=svg.firstChild;
+  }
+  const channels=color.slice(1).match(/../g).map(h=>parseInt(h,16)/255);
+  filter.firstChild.setAttribute('values',channels.map(c=>[.24,.75,.1].map(l=>l*(.27+c*.86)).join(' ')+' 0 '+c*.12).join(' ')+' 0 0 0 1 0');
+  root.style.setProperty('--iconTone','url(#gdTone)');
+};
+GD.art = (it,pack) => {
+  const match=it.builtin ||
+    [['telegram','telegram'],['discord','discord'],['steam','steam'],['spotify','spotify'],['code|studio','code'],['chrome|edge|firefox|opera|браузер','browser'],['chatgpt|claude|copilot|gemini','ai'],['music|музык','music']].find(([pattern])=>new RegExp(pattern,'i').test(it.name||''))?.[1];
+  if (Object.hasOwn(GD.gallery,pack)) {
+    const extra = [['clock','clock|часы'],['camera','camera|камера'],['heart','favorites|избранное']]
+      .find(([id,re])=>it.builtin===id || new RegExp(re,'i').test(it.name||''))?.[0];
+    const index=['library','files','wsettings','settings','trash','browser','telegram','steam','discord','spotify','code','ai','music','clock','camera','heart'].indexOf(match||extra);
+    return index<0 ? null : GD.sprite(pack,index);
+  }
+  return null;
 };
 GD.dockIcon = (it, pack = GD.cfg.iconPack) => {
   const custom = GD.cfg.customIcons?.[it.id];
+  if(typeof custom==='string' && custom.startsWith('gallery:')){
+    const [,set,num]=custom.split(':');
+    if(Object.hasOwn(GD.gallery,set)&&Number.isInteger(+num)&&+num>=0&&+num<16)return GD.sprite(set,+num);
+  }
   if (custom) return '<img draggable="false" alt="" src="' + GD.esc(custom) + '">';
   const original = it.icon ? '<img draggable="false" alt="" src="' + GD.esc(it.icon) + '">' : it.builtin ? Icons.app(it.builtin) : Icons.letterTile(it.name);
-  if (!['ice','noir','pop'].includes(pack)) return original;
-  return '<span class="pack ' + pack + '">' + original + '</span>';
+  if (!Object.hasOwn(GD.gallery,pack)) return original;
+  return GD.art(it,pack) || original;
 };
 GD.applyVars = function () {
+  GD.tint(GD.cfg.iconTint);
+  for(const key of ['bar','dock']){
+    const style=GD.cfg[key]?.style;
+    document.documentElement.dataset[key+'Style']=GD.panelStyles.some(([id])=>id===style)?style:'glass';
+  }
   const g = GD.cfg.glass, r = document.documentElement;
   r.style.setProperty('--widget-opacity', (GD.cfg.widgetOpacity ?? 100) / 100);
   r.style.setProperty('--dock-opacity', (GD.cfg.dockOpacity ?? 100) / 100);
-  const pointer = GD.pointerURL(GD.cfg.pointerPack);
-  r.style.setProperty('--pointer', pointer ? 'url("' + pointer + '") 3 2, default' : 'default');
-  r.classList.toggle('custom-pointer', !!pointer);
   const st = g.style || 'clear';
   r.classList.remove('st-clear', 'st-light', 'st-dark');
   r.classList.add('st-' + st);
@@ -71,8 +216,12 @@ GD.applyVars = function () {
 
 GD.loadWall = function (w) {
   if (!w || !w.url) return;
+  if (GD.wallURL === w.url) { GD.updateGlass(); return; }
+  GD.wallURL = w.url;
   const img = new Image();
+  img.onerror = () => { if (GD.wallURL === w.url) GD.wallURL = null; };
   img.onload = () => {
+    if (GD.wallURL !== w.url) return;
     GD.img = { w: img.naturalWidth, h: img.naturalHeight, url: w.url };
     document.documentElement.style.setProperty('--wall', `url("${w.url}")`);
     GD.updateGlass();
@@ -149,6 +298,7 @@ GD.sampleWall = function (url) {
   GD.lum = null;
   const im = new Image(); im.crossOrigin = 'anonymous';
   im.onload = () => {
+    if (GD.wallURL !== url) return;
     try {
       const c = document.createElement('canvas'); c.width = 96; c.height = Math.max(8, Math.round(96 * im.naturalHeight / im.naturalWidth));
       const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height);
@@ -302,7 +452,6 @@ GD.interactive = function (el) {
   });
   el.addEventListener('mouseleave', () => {
     el.style.removeProperty('--mx'); el.style.removeProperty('--my'); el.style.removeProperty('--gx');
-    el.style.transform = '';
   });
 };
 

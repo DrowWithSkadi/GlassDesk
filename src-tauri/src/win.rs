@@ -17,6 +17,34 @@ pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).co
 
 pub fn hwnd_from(raw: isize) -> HWND { HWND(raw as *mut c_void) }
 
+static POINTER_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn reset_pointer() -> Result<(), String> {
+    use std::sync::atomic::Ordering::SeqCst;
+    if POINTER_ACTIVE.load(SeqCst) {
+        unsafe { SystemParametersInfoW(SPI_SETCURSORS, 0, None, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }
+            .map_err(|e| e.to_string())?;
+        POINTER_ACTIVE.store(false, SeqCst);
+    }
+    Ok(())
+}
+
+pub fn set_pointer(path: &Path) -> Result<(), String> {
+    let header = std::fs::read(path).map_err(|e|e.to_string())?;
+    if header.len()<22 || !header.starts_with(&[0,0,2,0,1,0]) || header[6]!=header[7] || !(24..=80).contains(&header[6]) {
+        return Err("Invalid cursor size".into());
+    }
+    let side = header[6] as i32;
+    unsafe {
+        let image = LoadImageW(None,&HSTRING::from(path.as_os_str()),IMAGE_CURSOR,side,side,LR_LOADFROMFILE)
+            .map_err(|e|e.to_string())?;
+        let handle = HCURSOR(image.0);
+        SetSystemCursor(handle, OCR_NORMAL).map_err(|e| e.to_string())?;
+    }
+    POINTER_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe { let _ = GetCursorPos(&mut p); }
@@ -33,12 +61,40 @@ pub fn pin_to_desktop(h: HWND) {
     }
 }
 
-/// Окно с виджетами всегда остаётся под всеми окнами. Клик по виджету делает его активным, и Windows хочет поднять его
-/// наверх — перехватываем это и оставляем внизу. В режиме правки (FREE) поднимать можно.
+// Only set bits in the window procedure. Recreating WebViews or waiting for
+// the display driver from a Windows message callback can deadlock the UI.
+pub static DISPLAY_EVENTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn monitor_key(adapter: &str) -> String {
+    use sha2::{Digest,Sha256};
+    let mut device = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    // EDD_GET_DEVICE_INTERFACE_NAME returns a monitor device interface instead
+    // of a transient DISPLAY1 / DISPLAY2 adapter number.
+    let found = !adapter.is_empty() && unsafe { EnumDisplayDevicesW(&HSTRING::from(adapter), 0, &mut device, 1).as_bool() };
+    let n = device.DeviceID.iter().position(|v|*v==0).unwrap_or(device.DeviceID.len());
+    let id = if found && n>0 { String::from_utf16_lossy(&device.DeviceID[..n]) } else { adapter.to_owned() };
+    format!("{:x}", Sha256::digest(id.to_uppercase().as_bytes()))
+}
+
+pub fn bounds_match(h: HWND, expected: (i32,i32,u32,u32)) -> bool {
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(h,&mut r) }.is_err() { return false; }
+    (r.left - expected.0).abs() <= 1 && (r.top - expected.1).abs() <= 1 &&
+        (r.right - r.left - expected.2 as i32).abs() <= 1 && (r.bottom - r.top - expected.3 as i32).abs() <= 1
+}
+
+/// Keep desktop windows below applications unless the user is editing widgets.
 pub static DESK_FREE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn keep_at_bottom(h: HWND) {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM, _id: usize, _d: usize) -> LRESULT {
+        use std::sync::atomic::Ordering::SeqCst;
+        match m {
+            // PBT_APMRESUMEAUTOMATIC and PBT_APMRESUMESUSPEND.
+            WM_POWERBROADCAST if matches!(w.0, 0x12 | 0x07) => { DISPLAY_EVENTS.fetch_or(crate::screens::RESUME,SeqCst); }
+            WM_DISPLAYCHANGE => { DISPLAY_EVENTS.fetch_or(crate::screens::DISPLAY_CHANGE,SeqCst); }
+            _ => {}
+        }
         if m == WM_WINDOWPOSCHANGING && l.0 != 0 && !DESK_FREE.load(std::sync::atomic::Ordering::SeqCst) {
             let p = &mut *(l.0 as *mut WINDOWPOS);
             p.hwndInsertAfter = HWND_BOTTOM;
@@ -53,15 +109,24 @@ pub fn send_bottom(h: HWND) {
     unsafe { let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
 }
 
-pub fn taskbar(show: bool) {
-    let cmd = if show { SW_SHOW } else { SW_HIDE };
+fn taskbars() -> Vec<HWND> {
+    let mut bars: Vec<HWND> = tray().into_iter().collect();
+    let mut prev = None;
     unsafe {
-        if let Ok(t) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) { let _ = ShowWindow(t, cmd); }
-        let mut prev: Option<HWND> = None;
-        loop {
-            match FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) {
-                Ok(h) if !h.0.is_null() => { let _ = ShowWindow(h, cmd); prev = Some(h); }
-                _ => break,
+        while let Ok(h) = FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) {
+            if h.0.is_null() || bars.contains(&h) { break; }
+            bars.push(h);
+            prev = Some(h);
+        }
+    }
+    bars
+}
+
+pub fn taskbar(show: bool) {
+    for h in taskbars() {
+        unsafe {
+            if IsWindowVisible(h).as_bool() != show {
+                let _ = ShowWindow(h, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
     }
@@ -75,7 +140,7 @@ pub fn work_area() -> (i32, i32, i32, i32) {
 }
 
 fn tray() -> Option<HWND> { unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() } }
-pub fn taskbar_visible() -> bool { tray().map(|t| unsafe { IsWindowVisible(t).as_bool() }).unwrap_or(false) }
+pub fn taskbar_visible() -> bool { taskbars().iter().any(|&t| unsafe { IsWindowVisible(t).as_bool() }) }
 /// Нижняя граница для окон, когда панель задач на месте (если она сама прячется — весь экран)
 pub fn taskbar_top(mon_bottom: i32) -> i32 {
     unsafe {
@@ -191,7 +256,14 @@ fn reg_del(root: HKEY, key: &str, name: &str) {
     unsafe { let _ = RegDeleteKeyValueW(root, &HSTRING::from(key), &HSTRING::from(name)); }
 }
 
-pub fn set_wallpaper(path: &Path) -> bool {
+pub fn wallpaper_path() -> Option<std::path::PathBuf> {
+    let mut buf = vec![0u16; 32768];
+    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32,
+        Some(buf.as_mut_ptr().cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).ok()?; }
+    let end = buf.iter().position(|v| *v == 0)?;
+    Some(String::from_utf16(&buf[..end]).ok()?.into())
+}
+pub fn legacy_wallpaper(path: &Path) -> bool {
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "WallpaperStyle", "10");
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "TileWallpaper", "0");
     let p = wide(&path.to_string_lossy());

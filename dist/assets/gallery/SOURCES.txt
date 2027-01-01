@@ -1,0 +1,12 @@
+pixelarticons — Gerrit Halfmann https://github.com/halfmage/pixelarticons MIT https://github.com/halfmage/pixelarticons/blob/master/LICENSE
+grid folder gear image trash globe telegram joystick discord play code sparkles music clock camera heart cursor-minimal pointer sword feather star
+
+lucide — Lucide Contributors https://github.com/lucide-icons/lucide ISC https://github.com/lucide-icons/lucide/blob/main/LICENSE
+layout-grid folder settings image trash globe send gamepad-2 bot headphones code sparkles music clock camera heart mouse-pointer-2 navigation navigation-2 crosshair feather
+
+solar — 480 Design https://www.figma.com/community/file/1166831539721848736 CC-BY-4.0 https://creativecommons.org/licenses/by/4.0/
+widget folder settings gallery trash-bin-trash global plain gamepad chat-round headphones-round code star music-notes clock-circle camera heart cursor cursor-click cursor-square compass (all -bold-duotone)
+
+fluent — Microsoft Corporation https://github.com/microsoft/fluentui-emoji MIT https://github.com/microsoft/fluentui-emoji/blob/main/LICENSE
+card-file-box open-file-folder gear framed-picture wastebasket globe-with-meridians airplane video-game alien-monster headphone laptop sparkles musical-notes alarm-clock camera blue-heart cherry-blossom butterfly feather magic-wand black-cat crescent-moon tulip maple-leaf purple-heart snowflake ring sun-with-face shooting-star unicorn rainbow
+From https://github.com/iconify/icon-sets/tree/master/json. SVGs sized to 32px, currentColor replaced with palette colors.

@@ -105,7 +105,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
     items.push(json!({ "id": "wset", "name": "Параметры Windows", "path": "ms-settings:", "builtin": "wsettings" }));
     items.push(json!({ "id": "gd", "name": "GlassDesk", "builtin": "settings" }));
     json!({
-        "schema": 7,
+        "schema": 9,
         "widgets": [
             { "id": uid("w"), "type": "calendar", "size": "large", "x": l, "y": t + h + GAP, "opts": {} },
             { "id": uid("w"), "type": "photo", "size": "medium", "x": l, "y": t + h + GAP + 364 + GAP, "opts": { "files": [] } },
@@ -120,15 +120,15 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
         "glass": glass,
         "events": [],
         "wallpaper": { "mode": "system", "file": null },
-        "dock": { "enabled": true, "size": 54, "magnify": 1.4, "mode": "smart", "showTrash": true, "items": items },
-        "effects": { "tilt": false, "light": true, "appear": true, "jiggle": true, "snow": true, "snowAmount": 40, "snowSettle": true, "snowman": true,
+        "dock": { "style":"glass", "enabled": true, "size": 54, "magnify": 1.4, "mode": "smart", "showTrash": true, "items": items },
+        "effects": { "tilt": false, "light": true, "appear": true, "jiggle": true, "snow": false, "snowAmount": 40, "snowSettle": true, "snowman": true,
                      "rain": false, "rainAmount": 50, "fog": false, "fogAmount": 45, "stars": false, "starsAmount": 50, "shooting": false, "shootingAmount": 50,
                      "aurora": false, "auroraAmount": 55, "rays": false, "raysAmount": 50, "dust": false, "dustAmount": 50 },
         "look": { "accent": "ice" },
-        "iconPack": "original", "pointerPack": "system", "customIcons": {},
+        "iconPack": "original", "pointerPack": "system", "pointerSize":40, "scrollSpeed":"200", "customIcons": {},
         "dockAnimation": true, "dockPreview": true, "widgetOpacity": 100, "dockOpacity": 100,
-        "bar": { "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false },
-        "system": { "hideTaskbar": false, "autostart": true, "autoUpdate": true, "updateRepo": "DrowWithSkadi/GlassDesk" },
+        "bar": { "mode":"auto", "style":"glass", "enabled": true, "app": true, "percent": true, "lang": true, "clock": false, "opacity": 92, "pw": true, "wifi": true, "bt": true, "bri": true, "vol": true, "bat": true, "bell": true, "prefs": false, "quick":["tray","search","tasks","manager"] },
+        "system": { "displayMode": "auto", "hideTaskbar": false, "autostart": !cfg!(debug_assertions), "autoUpdate": !cfg!(debug_assertions), "previewAutoUpdate": true, "updateRepo": "DrowWithSkadi/GlassDesk" },
         "weather": { "city": "Йыхви", "name": "Йыхви", "lat": 59.3592, "lon": 27.4211 }
     })
 }

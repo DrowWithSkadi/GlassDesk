@@ -65,7 +65,7 @@ pub fn scan(old: &[Value]) -> Vec<Value> {
         let prev_icon = old.iter().find(|a| a["id"] == json!(id)).and_then(|a| a["iconFile"].as_str().map(|s| s.to_string())).filter(|p| Path::new(p).exists());
         names.insert(name.to_lowercase());
         list.push(json!({ "id": id, "name": name, "launch": fs, "kind": "file", "cat": categorize(&name, &target),
-                          "iconSrc": icon_src, "iconIndex": icon_idx, "iconFile": prev_icon }));
+                          "target":target, "iconSrc": icon_src, "iconIndex": icon_idx, "iconFile": prev_icon }));
     }
     for (name, appid) in win::start_apps() {
         if !appid.contains('!') || has_any(&name, SKIP) || names.contains(&name.to_lowercase()) { continue; }

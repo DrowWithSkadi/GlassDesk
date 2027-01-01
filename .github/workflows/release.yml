@@ -31,7 +31,12 @@ jobs:
           }
           if ($v -ne $old -or $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { "version=$v" >> $env:GITHUB_OUTPUT }
       - if: steps.version.outputs.version
-        run: node tests/renderer.cjs
+        run: |
+          node tests/renderer.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          npm install --no-save --ignore-scripts playwright-core@1.56.1
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/settings.cjs
       - if: steps.version.outputs.version
         name: Build Windows x64 application and installer
         run: |

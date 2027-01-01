@@ -69,9 +69,11 @@
       };
     }
 
+    let placement = new Map();
     function place(card, w) {
-      card.style.left = (w.x - GD.display.x) + 'px';
-      card.style.top = (w.y - GD.display.y) + 'px';
+      const {x,y} = placement.get(w.id) || w;
+      card.style.left = x + 'px';
+      card.style.top = y + 'px';
     }
 
     function mount(w, from) {
@@ -161,7 +163,6 @@
       if (sig !== hitSig) { hitSig = sig; api.setHitRects(rects); }
     }
     setInterval(reportHits, 1500);
-    addEventListener('resize', () => setTimeout(reportHits, 100));
     api.on('hit', (v) => {
       if (v) return;
       for (const i of inst.values()) { i.card.style.transform = ''; i.card.style.removeProperty('--mx'); i.card.style.removeProperty('--my'); i.card.style.removeProperty('--gx'); }
@@ -169,7 +170,9 @@
 
     function reconcile() {
       const ids = new Set();
-      for (const w of GD.cfg.widgets) {
+      const widgets = GD.widgetsFor(GD.state.screen);
+      placement = GD.widgetLayout(widgets, GD.state.sizes, innerWidth, innerHeight);
+      for (const w of widgets) {
         ids.add(w.id);
         const i = inst.get(w.id);
         if (!i) { mount(w); continue; }
@@ -230,7 +233,7 @@
         const x = Math.round(card.offsetLeft / 4) * 4, y = Math.round(card.offsetTop / 4) * 4;
         card.style.left = x + 'px'; card.style.top = y + 'px';
         GD.updateGlass();
-        api.updateWidget(card.dataset.id, { x: x + GD.display.x, y: y + GD.display.y });
+        api.updateWidget(card.dataset.id, { x, y });
         reportHits();
       };
       card.addEventListener('pointerup', end);
@@ -351,9 +354,22 @@
       return out;
     });
     FX.onManMove = () => reportHits();
-    const syncSnow = () => FX.sync(GD.cfg.effects);
+    const syncSnow = () => FX.sync(GD.cfg.effects, GD.state.wallpaper?.screens || 1);
+    FX.pause(!!GD.state.covered);
+    document.documentElement.classList.toggle('covered', !!GD.state.covered);
     GD.on('config', () => { reconcile(); syncSnow(); });
-    GD.on('wallpaper', () => reconcile());
+    let pendingLayout = false;
+    function resizeDesktop() {
+      if (pendingLayout) return;
+      pendingLayout = true;
+      requestAnimationFrame(() => {
+        pendingLayout = false;
+        hitSig = '';
+        if (!dragging && innerWidth && innerHeight) { reconcile(); syncSnow(); }
+      });
+    }
+    GD.on('wallpaper', resizeDesktop);
+    addEventListener('resize', resizeDesktop);
     reconcile(); syncSnow(); booting = false;
     if (window.Cal) Cal.init();
   })();
