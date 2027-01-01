@@ -12,10 +12,11 @@ const path=require('node:path');
       page.on('pageerror',err=>{errors.push(err.message);console.error(err.stack)});
       page.setDefaultTimeout(5000);
       await page.addInitScript(preview=>{
-        const config={dock:{items:[{builtin:'files',id:'f',name:'Files'}],enabled:true,size:54,magnify:1.4},bar:{quick:['search','tasks'],opacity:92,enabled:true,wifi:true,vol:true,bt:true,clock:true,lang:true,app:true,pw:true},system:{},widgets:[],effects:{snow:false,snowAmount:37,snowSettle:true,snowman:true,rain:true},glass:{},pointerPack:'system'};
+        const config={dock:{items:[{builtin:'files',id:'f',name:'Files'}],enabled:true,size:54,magnify:1.4},bar:{quick:['search','tasks'],opacity:92,enabled:true,wifi:true,vol:true,bt:true,clock:true,lang:true,app:true,pw:true},system:{previewAutoUpdate:true},widgets:[],effects:{snow:false,snowAmount:37,snowSettle:true,snowman:true,rain:true},glass:{},pointerPack:'system'};
         if(location.pathname.endsWith('/bar.html'))config.bar={mode:'always',pw:true,quick:['tray']};
         window.calls=[];
         const handlers={};
+        window.pushUpdate=state=>handlers.update(state);
         window.api={
           getState:async()=>({config,preview,previewNumber:'42',winPos:{x:0,y:0},wallpaper:{screens:2},version:'test',sizes:{small:[170,170]},types:{clock:{name:'Часы',sizes:['small']}},presets:{}}),
           addWidget:async(type,size,opts,screen)=>{
@@ -40,6 +41,14 @@ const path=require('node:path');
               apps:[{id:'p',name:'Player',level:40,mute:false}]};
           },
           updateState:async()=>({status:'idle'}),
+          updateCheck:async()=>{
+            calls.push(['check']);
+            return {status:'available',number:43,version:'Preview 43',size:42*1048576};
+          },
+          installPreview:number=>{
+            calls.push(['install',number]);
+            return new Promise(resolve=>{window.finishInstall=resolve});
+          },
           setEditMode:v=>calls.push(['edit',v]),
           close:()=>calls.push(['close']),
           pointerSet:async(k,p,spot,size)=>calls.push(['cursor',k,p.length,p.some(x=>x>0),spot,size]),
@@ -67,8 +76,50 @@ const path=require('node:path');
       const click=selector=>page.locator(selector).click();
       const last=()=>page.evaluate(()=>calls.at(-1));
       await click('[data-s="home"]');
-      if(preview)assert.match(await page.locator('[data-upd]').innerText(),/GlassDesk Preview 42/);
-      else assert.equal(await page.locator('[data-act="updCheck"]').isEnabled(),true);
+      assert.equal(await page.locator('[data-act="updCheck"]').isEnabled(),true);
+      if(preview) {
+        const status = page.locator('[data-upd]');
+        assert.match(await status.innerText(),/GlassDesk Preview 42/);
+        await page.evaluate(()=>pushUpdate({status:'available',number:43,version:'Preview 43',size:42*1048576}));
+        assert.match(await status.innerText(),/Доступна Preview 43/);
+        assert.equal(await page.locator('[data-s="system"] .bdg').count(),1);
+        assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='install')),false);
+        await click('[data-s="system"]');
+        const auto=page.locator('[data-k="system.previewAutoUpdate"]');
+        assert.equal(await auto.isEnabled(),true);
+        assert.equal(await auto.isChecked(),true);
+        await auto.click();
+        assert.deepEqual(await last(),['set',{system:{previewAutoUpdate:false}}]);
+        assert.equal(await page.locator('[data-k="system.autostart"]').isEnabled(),false);
+        await click('[data-act="updPreview"]');
+        assert.deepEqual(await last(),['install',43]);
+        assert.equal(await page.locator('[data-act="updPreview"]').count(),0);
+        assert.match(await status.innerText(),/Скачиваю Preview 43/);
+        await click('[data-s="home"]');
+        assert.match(await status.innerText(),/42 МБ/);
+        await page.evaluate(()=>finishInstall({status:'error',error:'Проверка SHA-256 не пройдена'}));
+        assert.match(await status.innerText(),/SHA-256/);
+        await click('[data-act="updCheck"]');
+        assert.deepEqual(await last(),['check']);
+        await click('[data-act="updPreview"]');
+        await page.evaluate(()=>pushUpdate({status:'installing',version:'Preview 43'}));
+        assert.match(await status.innerText(),/Устанавливаю Preview 43/);
+        await page.evaluate(()=>finishInstall({status:'restarting'}));
+        assert.match(await status.innerText(),/Перезапускаю/);
+        assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='close')),false);
+        await page.evaluate(()=>pushUpdate({status:'latest',checked:Date.now()}));
+        assert.equal(await page.locator('[data-s="system"] .bdg').count(),0);
+        assert.match(await status.innerText(),/последняя Preview/);
+      } else {
+        await click('[data-s="system"]');
+        assert.ok(await page.locator('[data-k="system.autoUpdate"]').isEnabled());
+        assert.equal(await page.locator('[data-k="system.previewAutoUpdate"]').count(),0);
+        await page.evaluate(()=>pushUpdate({status:'available',version:'2.10.1'}));
+        assert.equal(await page.locator('[data-act="updPreview"]').count(),0);
+        assert.equal(await page.locator('[data-act="updDownload"]').count(),1);
+        await page.evaluate(()=>pushUpdate({status:'idle'}));
+        await click('[data-s="home"]');
+      }
       await page.evaluate(()=>GD.cfg.widgets.push({type:'clock',id:'legacy',size:'small',x:10,y:15,opts:{}}));
       await click('[data-s="widgets"]');
       assert.ok(await page.locator('[data-del="legacy"]').isVisible());

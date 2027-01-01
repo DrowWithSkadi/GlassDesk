@@ -61,6 +61,13 @@ h3 { margin: 30px 0 10px; font-size: 15px; font-weight: 600; letter-spacing: -.0
 .row + .row, .row + details, details + .row { border-top: 1px solid var(--ln); }
 .row .g { flex: 1; min-width: 0; font-weight: 500; }
 .row small { display: block; margin-top: 1px; color: var(--fg3); font-size: 12.5px; font-weight: 400; }
+.previewUpdate { min-height: 66px; padding-block: 12px; }
+.previewUpdate .g { overflow-wrap: anywhere; }
+.previewUpdate small { line-height: 1.4; margin-top: 3px; }
+.previewUpdate .btn { max-width: 52%; white-space: normal; height: auto; min-height: 34px; padding-block: 6px; justify-content: center; }
+.previewUpdate.pending .wi svg { animation: updateSpin 1.3s linear infinite; }
+@keyframes updateSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .previewUpdate.pending .wi svg { animation: none; } }
 .row .val { min-width: 48px; text-align: right; color: var(--fg2); font-size: 13px; font-variant-numeric: tabular-nums; }
 .row.hit, .pick.hit, .fx.hit { animation: hit 1.6s ease; }
 @keyframes hit { 0%, 60% { background-color: rgba(var(--ac), .2); } }

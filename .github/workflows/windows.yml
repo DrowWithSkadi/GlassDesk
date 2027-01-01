@@ -23,6 +23,11 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           .\cursor-tests.exe
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - name: Test Preview updates and Windows restart
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --bin glassdesk preview_update::tests
+      - name: Check published Preview download
+        continue-on-error: true
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --bin glassdesk preview_update::tests::public_preview_download -- --ignored --nocapture
       - uses: actions/upload-artifact@v6
         with:
           name: GlassDesk-debug
@@ -45,5 +50,5 @@ jobs:
           Rename-Item -LiteralPath glassdesk.exe -NewName GlassDesk-Preview.exe
           $tag = "desktop-preview-$env:GITHUB_RUN_NUMBER"
           $hash = (Get-FileHash GlassDesk-Preview.exe -Algorithm SHA256).Hash
-          $notes = "Пробная сборка для Windows x64 без установщика. Перед запуском закройте GlassDesk через трей. Обои и основной курсор меняются в Windows. Автообновление отключено. SHA-256 $hash"
+          $notes = "Пробная сборка для Windows x64 без установщика. Для первого перехода со старой версии закройте GlassDesk через трей. Дальше новые Preview появятся в настройках на главной и в разделе «Система». Нажмите «Обновить и перезапустить». Обои и основной курсор меняются в Windows. SHA-256 $hash"
           gh release create $tag GlassDesk-Preview.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title "GlassDesk · Preview $env:GITHUB_RUN_NUMBER" --notes $notes

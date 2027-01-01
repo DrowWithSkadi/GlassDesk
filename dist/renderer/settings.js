@@ -258,8 +258,28 @@ View.effects = () => {
 function updRow() {
   const v = esc(GD.state.version), s = upd.status, b = (a, t, p) => `<button class="btn ${p ? 'pri' : ''}" data-act="${a}">${t}</button>`;
   if (GD.state.preview) {
-    const number = GD.state.previewNumber ? ' ' + esc(GD.state.previewNumber) : '';
-    return `<div class="row" data-upd data-t="Обновления"><div class="wi">${ln('refresh',19)}</div><div class="g">GlassDesk Preview${number}<small>Тестовая сборка для Windows. Новые Preview скачиваются с GitHub вручную.</small></div></div>`;
+    const number = GD.state.previewNumber;
+    const current = number ? 'GlassDesk Preview ' + esc(String(number)) : 'Локальная сборка';
+    const version = esc(upd.version || '');
+    const size = upd.size ? Math.ceil(upd.size/1048576)+' МБ' : '';
+    const clock = upd.checked ? new Date(upd.checked).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}) : '';
+    const check = b('updCheck','Проверить обновления');
+    const states = {
+      idle: [current,'Канал Preview',check],
+      checking: [current,'Проверяю новые сборки…'],
+      latest: [current,'Установлена последняя Preview' + (clock?' · Проверено в '+clock:''),check],
+      available: ['Доступна '+version,current+' · '+size,b('updPreview','Обновить и перезапустить',true)],
+      downloading: ['Скачиваю '+version+(size?' · '+size:''),'Можно продолжать работу. После проверки GlassDesk перезапустится.'],
+      installing: ['Устанавливаю '+version,'Сохраняю настройки и проверяю файл.'],
+      restarting: ['Перезапускаю GlassDesk…','Настройки откроются в новой версии.'],
+      offline: [current,'Не удалось получить список версий с GitHub.',b('updCheck','Повторить')],
+      error: ['Обновление не установлено',esc(upd.error || 'Проверь обновления ещё раз.'),b('updCheck','Повторить проверку')]
+    };
+    const [title,note,action] = number ? (states[s] || states.idle) : [current,'Обновления доступны в сборках Preview с GitHub.'];
+    const pending = ['checking','downloading','installing','restarting'].includes(s);
+    return `<div class="row previewUpdate${pending?' pending':''}" data-upd data-t="Обновления">
+      <div class="wi">${ln('refresh',19)}</div>
+      <div class="g" role="status">${title}<small>${note}</small></div>${action || ''}</div>`;
   }
   const M = {
     checking: ['Проверяю обновления', '', ''], latest: ['Установлена последняя версия', `Версия ${v}${upd.checked ? ', проверено в ' + new Date(upd.checked).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : ''}`, b('updCheck', 'Проверить ещё раз')],
@@ -270,7 +290,9 @@ function updRow() {
   const [t, n, c] = M[s] || [`Версия ${v}`, upd.checked ? `Проверено ${new Date(upd.checked).toLocaleString('ru', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : 'Ещё не проверялась', b('updCheck', 'Проверить обновления')];
   return `<div class="row" data-upd data-t="Обновления"><div class="wi">${ln('refresh', 19)}</div><div class="g">${t}${n ? `<small>${n}</small>` : ''}</div>${c}</div>`;
 }
-View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обновления</h3><div class="box">${updRow()}${row('Проверять автоматически', sw('system.autoUpdate', 'Проверять автоматически'), 'При запуске и каждые полчаса. Когда выйдет новая версия, придёт уведомление')}</div>
+View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обновления</h3><div class="box">${updRow()}${GD.state.preview ?
+    (GD.state.previewNumber ? row('Проверять автоматически', sw('system.previewAutoUpdate','Проверять автоматически'), 'При запуске и каждые две минуты. Установка только по нажатию кнопки.') : '') :
+    row('Проверять автоматически', sw('system.autoUpdate', 'Проверять автоматически'), 'При запуске и каждые полчаса. Когда выйдет новая версия, придёт уведомление')}</div>
   <h3>Запуск</h3><div class="box">${row('Запускать вместе с Windows', sw('system.autostart', 'Запускать вместе с Windows'), 'Работает в фоне, значок в трее у часов')}${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'))}</div>
   <h3>Прокрутка</h3><div class="box">${row('Скорость на тачпаде',seg('data-k="scrollSpeed"',String(GD.cfg.scrollSpeed||200),[['100','1×'],['150','1,5×'],['200','2×'],['300','3×'],['400','4×']]),'Для плавных жестов внутри GlassDesk. 1× — системная скорость.')}</div>
   <h3>Горячие клавиши</h3><div class="box">${row('Переставить виджеты', keys('Ctrl', 'Alt', 'W'))}${row('Все программы', keys('Ctrl', 'Alt', 'A'))}${row('Скрыть или показать виджеты', keys('Ctrl', 'Alt', 'H'))}${row('Открыть настройки', keys('Ctrl', 'Alt', 'G'))}</div>
@@ -313,7 +335,7 @@ function render(anim) {
   main.innerHTML = `<div class="sec${anim ? ' in' : ''}">${View[cur]()}</div>`;
   if (!anim && open && $('details', main)) $('details', main).open = true;
   if (GD.state.preview) {
-    for(const input of main.querySelectorAll('[data-k="system.autostart"],[data-k="system.autoUpdate"],[data-act="uninstall"],[data-act="updCheck"]')) {
+    for(const input of main.querySelectorAll('[data-k="system.autostart"],[data-act="uninstall"]')) {
       input.disabled=true; input.title='Недоступно в тестовой версии';
     }
   }
@@ -478,7 +500,18 @@ async function act(a) {
   if (a === 'wallFile') return api.wallFile(); if (a === 'wallSystem') return api.wallSystem(); if (a === 'wallFit') return api.wallFit(); if (a === 'dockPick') return api.dockPick(); if (a === 'quit') return api.quit();
   if (a === 'reset') { if (await ask('Сбросить настройки?', 'Виджеты, заметки, задачи и панель вернутся к начальным. Отменить это нельзя.', 'Сбросить')) await api.reset(); return; }
   if (a === 'uninstall') { if (await ask('Удалить GlassDesk?', 'Удалятся программа, ярлыки, автозапуск и все настройки вместе с заметками.', 'Удалить')) await api.uninstall(); return; }
-  if (a === 'updCheck') { setUpd({ status: 'checking' }); return setUpd(await api.updateCheck()); }
+  if (a === 'updCheck') {
+    setUpd({status:'checking'});
+    try { setUpd(await api.updateCheck()); } catch { setUpd({status:'offline'}); }
+    return;
+  }
+  if (a === 'updPreview' && GD.state.preview && upd.status === 'available') {
+    const number = upd.number;
+    setUpd({...upd,status:'downloading'});
+    try { setUpd(await api.installPreview(number)); }
+    catch { setUpd({status:'error',error:'Не удалось запустить обновление.'}); }
+    return;
+  }
   if (a === 'updDownload') return setUpd(await api.updateDownload());
   if (a === 'updApply') return api.updateApply();
 }
@@ -633,7 +666,9 @@ async function findCity() {
   let want = false; try { want = !!localStorage.getItem('gd-mini'); } catch (e) {}
   const fit = () => mini(want || innerWidth < 860); fit(); addEventListener('resize', fit);
   $('#bSide').onclick = () => { want = !document.body.classList.contains('mini'); mini(want, true); };
-  try { upd = (await api.updateState()) || upd; } catch (e) {}
+  api.on('update', setUpd);
+  const initial = upd;
+  try { const state = await api.updateState(); if (upd===initial && state) upd = state; } catch (e) {}
   renderNav(); render(true); setupFind();
   $('#bMin').onclick = () => api.minimize(); $('#bMax').onclick = () => api.maximize(); $('#bClose').onclick = () => api.close();
   const eb = $('#editBtn'), label = () => { eb.innerHTML = `${ln(editMode ? 'check' : 'widgets', 17)}<span>${editMode ? 'Готово' : 'Переставить виджеты'}</span>`; };
@@ -642,5 +677,4 @@ async function findCity() {
   GD.on('config', () => { const a = document.activeElement; if (shape() !== shown && !(a && a.tagName === 'INPUT' && a.type === 'text')) render(); });
   GD.on('wallpaper', () => render());
   api.on('settings:section', (s) => go(s));
-  api.on('update', setUpd);
 })();

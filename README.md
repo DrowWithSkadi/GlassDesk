@@ -18,4 +18,6 @@
 Повышай версию в обоих Cargo.toml, соответствующих Cargo.lock и tauri.conf.json. Обнови RELEASE.md. При отправке в main GitHub Actions проверяет интерфейс, собирает приложение и установщик, обновляет SHA-256 и публикует оба файла в Releases. Для повторной попытки доступен ручной запуск Windows release из main.
 
 ## Обновления
-Программа читает `update.json` из `https://raw.githubusercontent.com/DrowWithSkadi/GlassDesk/main/` и качает новый `GlassDesk.exe`.
+Обычная версия читает `update.json` из `https://raw.githubusercontent.com/DrowWithSkadi/GlassDesk/main/` и качает новый `GlassDesk.exe`.
+
+Сборки Preview из ветки `fix/desktop-review` проверяют опубликованные предварительные выпуски `desktop-preview-N` на GitHub. Для публикации после успешных проверок добавь `[preview]` в сообщение коммита. На главной и в разделе «Система» появится предложение обновиться. Кнопка «Обновить и перезапустить» скачивает файл, проверяет его размер и SHA-256 и запускает новую версию из той же папки. Прежние сборки до Preview 20 включительно требуют однократного ручного перехода.

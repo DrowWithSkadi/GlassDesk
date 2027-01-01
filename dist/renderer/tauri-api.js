@@ -73,6 +73,7 @@
     uninstall: () => inv('uninstall'),
     updateState: () => inv('update_state'),
     updateCheck: () => inv('update_check_cmd'),
+    installPreview: number => inv('preview_install_cmd', {number}),
     updateDownload: () => inv('update_download_cmd'),
     updateApply: () => inv('update_apply_cmd'),
     pathForFile: () => null,

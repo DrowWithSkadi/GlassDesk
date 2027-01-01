@@ -15,6 +15,7 @@ mod media;
 mod cursor_file;
 mod win;
 mod wallpaper;
+mod preview_update;
 mod screens;
 mod displays;
 use screens::Mon;
@@ -59,6 +60,7 @@ struct St {
     apps_busy: AtomicBool,
     update: Mutex<Value>,
     manifest: Mutex<Option<Value>>,
+    preview_release: Mutex<Option<preview_update::Release>>,
     media_tx: Mutex<Option<Sender<String>>>,
     last_media: Mutex<Value>,
     audio_on: Arc<AtomicBool>,
@@ -780,7 +782,7 @@ fn add_photos(app: &AppHandle, id: &str, paths: Vec<String>) {
     });
 }
 
-/* ---------------- Обновления (качаем новый .exe ~10 МБ) ---------------- */
+/* ---------------- Обновления ---------------- */
 fn cmp_ver(a: &str, b: &str) -> i32 {
     let pa: Vec<i64> = a.split('.').map(|x| x.parse().unwrap_or(0)).collect();
     let pb: Vec<i64> = b.split('.').map(|x| x.parse().unwrap_or(0)).collect();
@@ -796,13 +798,67 @@ fn curl(args: &[&str]) -> Option<Vec<u8>> {
 }
 fn set_update(app: &AppHandle, v: Value) {
     let mut v = v;
-    v["current"] = json!(VERSION);
+    v["current"] = match preview_update::build() {
+        Some(n) => json!(format!("Preview {n}")),
+        None => json!(VERSION),
+    };
     *st(app).update.lock().unwrap() = v.clone();
     let _ = app.emit("update", v);
     update_tray(app);
 }
+// Keep stable and Preview independent. The preview_release mutex serializes
+// checks and installation. It is never required to read status or draw settings.
+fn check_preview(app: &AppHandle, silent: bool) -> Value {
+    let s = st(app);
+    let Some(current) = preview_update::build() else { return json!({"status":"idle"}) };
+    let Ok(mut release) = s.preview_release.try_lock() else { return s.update.lock().unwrap().clone() };
+    if s.quitting.load(SeqCst) { return json!({"status":"idle"}); }
+    if !silent { set_update(app,json!({"status":"checking"})); }
+    let Some(latest) = preview_update::check() else {
+        // A temporary network error must not discard an already available update.
+        if !silent || s.update.lock().unwrap()["status"] == "idle" { set_update(app,json!({"status":"offline"})); }
+        return json!({"status":"offline"});
+    };
+    let checked = now_ms() as u64;
+    let state = if latest.number > current {
+        let v = json!({"status":"available", "version":latest.version(), "number":latest.number, "size":latest.size, "checked":checked});
+        *release = Some(latest);
+        v
+    } else {
+        *release = None;
+        json!({"status":"latest","checked":checked})
+    };
+    set_update(app,state.clone());
+    state
+}
+
+fn install_preview(app: &AppHandle, number: u64) -> Value {
+    let s = st(app);
+    let Ok(guard) = s.preview_release.lock() else { return json!({"status":"error","error":"Повтори проверку."}) };
+    if s.quitting.load(SeqCst) { return json!({"status":"restarting"}); }
+    let Some(release) = guard.as_ref().filter(|r| r.number == number) else {
+        return s.update.lock().unwrap().clone();
+    };
+    let version = release.version();
+    set_update(app,json!({"status":"downloading","version":version,"size":release.size}));
+    let result = preview_update::install(release, || {
+        if s.quitting.load(SeqCst) { return false; }
+        set_update(app,json!({"status":"installing","version":version}));
+        true
+    });
+    match result {
+        Ok(()) => {
+            set_update(app,json!({"status":"restarting","version":version}));
+            quit(app);
+        }
+        Err(msg) => set_update(app,json!({"status":"error","version":version,"number":number,"error":msg})),
+    }
+    let state = s.update.lock().unwrap().clone();
+    state
+}
+
 fn update_check(app: &AppHandle, silent: bool) -> Value {
-    if cfg!(debug_assertions) { return json!({"status":"idle","current":VERSION}); }
+    if cfg!(debug_assertions) { return check_preview(app,silent); }
     // уже качается или скачано — не сбиваем
     if silent { let u = st(app).update.lock().unwrap().clone(); if u["status"] == "downloading" || u["status"] == "ready" { return u; } }
     if !silent { set_update(app, json!({ "status": "checking" })); }
@@ -888,7 +944,7 @@ fn get_state(app: AppHandle, window: WebviewWindow) -> Value {
     let installed = std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false);
     let d = displays::for_window(&s, window.label());
     json!({ "config": cfg_get(&app), "wallpaper": wall_state(&app, &d), "screen": d.id,
-            "previewNumber": option_env!("GITHUB_RUN_NUMBER"), "winPos": pos, "editMode": s.edit.load(SeqCst),
+            "previewNumber": preview_update::build(), "winPos": pos, "editMode": s.edit.load(SeqCst),
             "sizes": defaults::sizes(), "types": defaults::types(), "presets": defaults::presets(), "version": VERSION, "preview": cfg!(debug_assertions), "installed": installed })
 }
 #[tauri::command]
@@ -1240,7 +1296,17 @@ fn uninstall(app: AppHandle) {
 #[tauri::command]
 fn update_state(app: AppHandle) -> Value { st(&app).update.lock().unwrap().clone() }
 #[tauri::command]
-async fn update_check_cmd(app: AppHandle) -> Value { update_check(&app, false) }
+async fn update_check_cmd(app: AppHandle) -> Value {
+    tauri::async_runtime::spawn_blocking(move || update_check(&app,false)).await.unwrap_or_else(|_|json!({"status":"offline"}))
+}
+#[tauri::command]
+async fn preview_install_cmd(app: AppHandle, window: WebviewWindow, number: u64) -> Value {
+    if window.label() != "settings" || preview_update::build().is_none() {
+        return json!({"status":"error","error":"Установка Preview недоступна в этой сборке."});
+    }
+    tauri::async_runtime::spawn_blocking(move || install_preview(&app,number)).await
+        .unwrap_or_else(|_|json!({"status":"error","error":"Не удалось установить обновление."}))
+}
 #[tauri::command]
 async fn update_download_cmd(app: AppHandle) -> Value { update_download(&app) }
 #[tauri::command]
@@ -1304,7 +1370,13 @@ fn on_menu(app: &AppHandle, id: &str) {
     match (kind, action) {
         ("tray", "settings") => open_settings(app, None),
         ("tray", "lib") => open_library(app),
-        ("tray", "update") => open_settings(app, Some("system".into())),
+        ("tray", "update") => {
+            open_settings(app, Some("system".into()));
+            if preview_update::build().is_some() && s.update.lock().unwrap()["status"] != "available" {
+                let a = app.clone();
+                std::thread::spawn(move || { update_check(&a,false); });
+            }
+        }
         ("tray", "edit") => { let v = !s.edit.load(SeqCst); set_edit_mode(app, v); }
         ("tray", "hide") => { let v = !s.hidden.load(SeqCst); set_widgets_hidden(app, v); }
         ("tray", "quit") => quit(app),
@@ -1628,11 +1700,10 @@ fn start_threads(app: &AppHandle) {
         }
     });
 
-    // 4) Напоминания о планах, обои, автообновление
+    // 4) Напоминания о планах и обои
     let a = app.clone();
     std::thread::spawn(move || {
         let mut tick: u64 = 0;
-        let (mut next, mut last_ok, mut told, mut was_set) = (0u128, 0u128, String::new(), false);
         loop {
             std::thread::sleep(Duration::from_secs(5));
             tick += 1;
@@ -1640,24 +1711,38 @@ fn start_threads(app: &AppHandle) {
             if s.quitting.load(SeqCst) { break; }
             if tick % 3 == 0 { refresh_wall(&a); }
             if tick % 4 == 0 { check_events(&a); }
-            // обновления: через полминуты после запуска, дальше каждые полчаса по часам (сон ноутбука не сбивает); нет сети — ещё раз через 2 минуты
-            let auto = !cfg!(debug_assertions) && s.cfg.lock().unwrap()["system"]["autoUpdate"].as_bool().unwrap_or(true);
+        }
+    });
+
+    // Keep network waits off the UI and reminder threads. A Preview is only
+    // downloaded and installed after a deliberate click in Settings.
+    if cfg!(debug_assertions) && preview_update::build().is_none() { return; }
+    let a = app.clone();
+    std::thread::spawn(move || {
+        let preview = cfg!(debug_assertions);
+        let key = if preview { "previewAutoUpdate" } else { "autoUpdate" };
+        let interval = if preview { 120_000 } else { 1_800_000 };
+        let on_open = if preview { 60_000 } else { 300_000 };
+        let (mut next, mut last_check, mut told, mut was_set) = (0u128, 0u128, String::new(), false);
+        let started = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let s = st(&a);
+            if s.quitting.load(SeqCst) { break; }
+            if !s.cfg.lock().unwrap()["system"][key].as_bool().unwrap_or(true) { next = 0; continue; }
+            if !preview && started.elapsed() < Duration::from_secs(30) { continue; }
             let now = now_ms();
-            // открыли настройки — проверяем сразу, если давно не проверяли
             let set = a.get_webview_window("settings").is_some();
-            if set && !was_set { next = next.min(last_ok + 300_000); }
+            if set && !was_set && now >= last_check + on_open { next = 0; }
             was_set = set;
-            if auto && tick >= 6 && (now >= next || next > now + 3_600_000) {
-                let v = update_check(&a, true);
-                if v["status"] == "offline" { next = now + 120_000; }
-                else {
-                    last_ok = now; next = now + 1_800_000;
-                    let ver = v["version"].as_str().unwrap_or("").to_string();
-                    if v["status"] == "available" && ver != told {
-                        win::toast(AUMID, "GlassDesk", &format!("Вышла версия {ver}. Обновить можно в Настройки → Система."));
-                        told = ver;
-                    }
-                }
+            if now < next && next <= now + 3_600_000 { continue; }
+            let v = update_check(&a,true);
+            last_check = now;
+            next = now + if v["status"] == "offline" { 120_000 } else { interval };
+            let ver = v["version"].as_str().unwrap_or("");
+            if v["status"] == "available" && ver != told {
+                win::toast(AUMID,"GlassDesk",&format!("Доступна версия {ver}. Открой настройки GlassDesk для обновления."));
+                told = ver.to_string();
             }
         }
     });
@@ -1849,6 +1934,8 @@ fn self_install() -> bool {
 
 /* ================= main ================= */
 fn main() {
+    // Wait for the previous process to release its tray, cursor and single-instance lock.
+    let updated_preview = preview_update::finish_restart();
     if !cfg!(debug_assertions) && self_install() { return; }
     // запуск «помощника» с правами администратора: развернуть одно окно и выйти
     if let Some(h) = std::env::args().skip_while(|a| a != "--raise").nth(1).and_then(|x| x.parse::<isize>().ok()) { win::raise_now(h); return; }
@@ -1903,7 +1990,7 @@ fn main() {
                 displays: Mutex::new(initial_displays), quitting: AtomicBool::new(false),
                 hits: Mutex::new(HashMap::new()), inside: Mutex::new(HashMap::new()), geo: Mutex::new(HashMap::new()),
                 wall: Mutex::new((String::new(), 0)), apps: Mutex::new(apps_cache), apps_at: Mutex::new(None), apps_busy: AtomicBool::new(false),
-                update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None),
+                update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None), preview_release: Mutex::new(None),
                 media_tx: Mutex::new(None), last_media: Mutex::new(json!({})), audio_on: Arc::new(AtomicBool::new(false)), audio_quit: Arc::new(AtomicBool::new(false)),
                 run: Mutex::new(HashMap::new()), last_fg: Mutex::new(0),
                 opened: Mutex::new(vec![]), sys_tx: Mutex::new(None), last_sys: Mutex::new(json!({})), bar_vis: AtomicBool::new(false), alarm: Mutex::new(None), wins: Mutex::new(HashMap::new()), pv_want: AtomicBool::new(false), bt_scan: AtomicBool::new(false), bt_ans: Mutex::new(None),
@@ -1937,7 +2024,9 @@ fn main() {
             start_threads(&h);
             let h2 = h.clone();
             std::thread::spawn(move || { ensure_dock_icons(&h2); std::thread::sleep(Duration::from_secs(8)); scan_apps(&h2, false); });
-            if fresh && !autostart_launch {
+            if updated_preview {
+                open_settings(&h,Some("home".into()));
+            } else if fresh && !autostart_launch {
                 let h3 = h.clone();
                 std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1500)); let h4 = h3.clone(); let _ = h3.run_on_main_thread(move || open_settings(&h4, Some("welcome".into()))); });
             }
@@ -1949,7 +2038,7 @@ fn main() {
             set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, pointer_set, wall_file, wall_catalog, themes::theme_set, wall_art, wall_system, wall_fit, reset_all, uninstall,
-            update_state, update_check_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
+            update_state, update_check_cmd, preview_install_cmd, update_download_cmd, update_apply_cmd, notify, open_url,
             dock_backdrop, dock_pin, dock_preview, apps_pin, bar_open, alarm_set, bar_focus, wifi_list, wifi_connect, wifi_off, bt_list, bt_connect, bt_scan, bt_pair, bt_answer, sys_state, sys_do, mixer::mixer, activity::activity, media_seek, media_focus, cal_fetch, cal_cached, cal_remove
         ])
         .build(tauri::generate_context!())
