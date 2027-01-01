@@ -10,12 +10,12 @@ for (const filename of fs.readdirSync(dir)) {
 }
 
 const assert = require('node:assert/strict');
-let tick, now = 100;
+let tick, now = 100, requests = 0;
 const draw = new Proxy({}, {get: (obj, key) => obj[key] || (() => ({addColorStop(){}}))});
 const canvas = () => ({style:{}, getContext:()=>draw});
 const sandbox = vm.createContext({
   document:{createElement:canvas}, window:{}, performance:{now:()=>now},
-  innerWidth:800, innerHeight:600, addEventListener(){}, requestAnimationFrame:f=>{tick=f},
+  innerWidth:800, innerHeight:600, addEventListener(){}, requestAnimationFrame:f=>{tick=f; requests++},
   location:{search:''}, URLSearchParams
 });
 const run = source => vm.runInContext(source,sandbox);
@@ -35,7 +35,8 @@ assert.match(run('View.wallpaper()'),/id="walls"/);
 run("GD.cfg.customIcons={p:'data:image/png;base64,abc'}");
 assert.match(run('View.dock()'),/base64,abc/);
 const fx = run('FX');
-fx.init(canvas(),canvas(),()=>[{x:10,y:100,w:160,rad:16,id:'test'}]);
+const back=canvas(), front=canvas();
+fx.init(back,front,()=>[{x:10,y:100,w:160,rad:16,id:'test'}]);
 fx.sync({snow:true,snowAmount:0,snowman:false});
 tick(now);
 const pile = fx._st().piles.get('test');
@@ -67,6 +68,23 @@ events.mouseleave();
 assert.equal(style.transform,'translateX(-50%)');
 fx.sync({snow:false});
 assert.equal(fx._st().piles.size,0);
+assert.deepEqual([back.width,front.width],[1,1]);
+const scheduled = requests;
+fx.sync({snow:true,snowman:false},2);
+assert.deepEqual([back.width,front.width],[1,800]);
+for (let i=0;i<100;i++) {
+  fx.pause(true);
+  assert.deepEqual([back.width,front.width],[1,1]);
+  fx.pause(false);
+}
+assert.equal(requests,scheduled,'only one outstanding animation frame across rapid resumes');
+tick(now+=40);
+assert.equal(requests,scheduled+1);
+fx.sync({stars:true},100);
+assert.deepEqual([back.width,front.width],[800,1]);
+fx.sync({});
+tick(now+=40);
+assert.equal(requests,scheduled+1);
 
 run("GD.cfg.bar.quick=['search','tasks','tasks','unknown']");
 assert.equal(run('GD.quick().join(",")'),'search,tasks');
@@ -101,6 +119,30 @@ assert.equal(run("GD.widgetsFor().map(w=>w.id).join()"),'legacy,main');
 assert.equal(run("GD.widgetsFor(1).map(w=>w.id).join()"),'right');
 assert.equal(run("GD.widgetsFor(2).length"),0);
 assert.equal(run("GD.cfg.widgets.length"),3);
+// Reproduce a 1920x1080 desktop rendered at a transient 125% scale.
+const sizes={small:[170,170],medium:[364,170],large:[364,364]};
+const cards=[
+  ['calendar',32,450,'large'],['photo',32,838],['countdown',416,838],
+  ['music',1520,272],['notes',1520,480],['tasks',1520,672],['weather',1710,850,'small'],
+  ['day',778,50]
+].map(([id,x,y,size='medium'])=>({id,x,y,size}));
+const saved=JSON.stringify(cards);
+const layout=run('GD.widgetLayout');
+for(let cycle=0;cycle<100;cycle++) {
+  for (const [width,height] of [[1536,863],[1280,719],[1920,1079]]) {
+    const positions=layout(cards,sizes,width,height), placed=[];
+    for(const card of cards) {
+      const {x,y}=positions.get(card.id), [w,h]=sizes[card.size];
+      if (width===1920) assert.deepEqual([x,y],[card.x,card.y]);
+      assert.ok(x>=0 && y>=0 && x+w<=width && y+h<=height,card.id);
+      for(const p of placed) assert.ok(x+w<=p.x || p.x+p.w<=x || y+h<=p.y || p.y+p.h<=y,
+        JSON.stringify({width,card,x,y,p}));
+      placed.push({id:card.id,x,y,w,h});
+    }
+  }
+}
+assert.equal(JSON.stringify(cards),saved);
+console.log('Passed 100 cycles of DPI reflow, widget restoration and animation pause/resume.');
 const capabilities = JSON.parse(fs.readFileSync('src-tauri/capabilities/default.json'));
 for(const role of ['desktop','dock','bar']) {
   assert.ok(capabilities.windows.includes(role));

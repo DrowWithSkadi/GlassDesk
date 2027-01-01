@@ -16,6 +16,7 @@
     pickPhoto: (id) => inv('widget_photo', { id }),
     addPhotos: (id, paths) => inv('photos_add', { id, paths }),
     clearPhotos: (id) => inv('photos_clear', { id }),
+    restoreScreens: () => inv('restore_screens'),
     setEditMode: (v) => inv('set_edit_mode_cmd', { v }),
     openSettings: (s) => inv('open_settings_cmd', { section: s || null }),
     sysStats: () => Promise.resolve({ cpu: 0, mem: 0, memTotal: 0, disk: 0, uptime: 0, cores: 0 }),

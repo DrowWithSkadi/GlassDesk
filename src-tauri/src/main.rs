@@ -47,7 +47,8 @@ struct St {
     hidden: AtomicBool,
     snow_active: AtomicBool,
     taskbar_hidden: AtomicBool,
-    displays: Mutex<Vec<Arc<Display>>>,
+    displays: Mutex<displays::Displays>,
+    recovering: AtomicBool,
     library: AtomicUsize,
     pv_owner: AtomicUsize,
     quitting: AtomicBool,
@@ -106,7 +107,7 @@ fn desktop_lnk() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_
 
 /* ---------------- Монитор ---------------- */
 fn mon(app: &AppHandle) -> Mon {
-    displays::detect(app).into_iter().next()
+    displays::detect(app).into_iter().next().map(|(_,m)|m)
         .unwrap_or(Mon { x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, work_bottom: 1080 })
 }
 fn work_area_logical(app: &AppHandle) -> (i64, i64, i64, i64) {
@@ -199,12 +200,21 @@ fn wall_state(app: &AppHandle, d: &Display) -> Value {
     let count = s.displays.lock().unwrap().len();
     json!({ "url": url, "display": d.logical(), "mode": mode, "screens": count })
 }
+fn settings_wall(app: &AppHandle, displays: &displays::Displays) -> Value {
+    let mut wall = wall_state(app, &displays[0]);
+    wall["slots"] = json!(displays.iter().map(|d| d.id).collect::<Vec<_>>());
+    wall
+}
 fn emit_wall(app: &AppHandle) {
-    for d in displays::all(&st(app)) {
-        let wall = wall_state(app, &d);
-        for label in d.labels() { let _ = app.emit_to(label, "wallpaper", &wall); }
-        if d.id == 0 { let _ = app.emit_to("settings", "wallpaper", &wall); }
+    let list = displays::all(&st(app));
+    for d in list.iter().filter(|d|d.surface.load(SeqCst)) {
+        let wall = wall_state(app, d);
+        let _ = app.emit_to(d.desktop.as_str(), "wallpaper", &wall);
+        if d.panels.load(SeqCst) {
+            for label in [&d.dock, &d.bar] { let _ = app.emit_to(label.as_str(), "wallpaper", &wall); }
+        }
     }
+    let _ = app.emit_to("settings", "wallpaper", settings_wall(app, &list));
 }
 fn refresh_wall(app: &AppHandle) {
     let s = st(app);
@@ -273,19 +283,40 @@ fn emit_pos(app: &AppHandle, w: &WebviewWindow) {
 fn hwnd_of(w: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> { w.hwnd().ok().map(|h| win::hwnd_from(h.0 as isize)) }
 fn pin(w: &WebviewWindow) { if let Some(h) = hwnd_of(w) { win::pin_to_desktop(h); } }
 
+fn desktop_geom(m: Mon) -> (i32,i32,u32,u32) {
+    // One pixel short of fullscreen so Windows leaves the taskbar accessible.
+    (m.x, m.y, m.w as u32, (m.h - 1).max(1) as u32)
+}
+fn bar_geom(m: Mon) -> (i32,i32,u32,u32) {
+    (m.x, m.y, m.w as u32, ((520.0 * m.scale).round() as u32).min(m.h as u32))
+}
+
 fn place_desktop(app: &AppHandle, w: &WebviewWindow, m: Mon) {
-    let _ = w.set_position(PhysicalPosition::new(m.x, m.y));
-    let _ = w.set_size(PhysicalSize::new(m.w as u32, (m.h - 1).max(100) as u32)); // на 1px меньше экрана — чтобы Windows не прятал панель задач
+    let (x,y,width,height) = desktop_geom(m);
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+    let _ = w.set_size(PhysicalSize::new(width, height));
     emit_pos(app, w);
 }
 
 fn create_desktop(app: &AppHandle) {
-    for d in displays::all(&st(app)) { create_desktop_for(app, &d); }
+    let s = st(app);
+    for d in displays::all(&s).iter() {
+        if d.surface.load(SeqCst) { create_desktop_for(app, d); }
+        else if app.get_webview_window(&d.desktop).is_some() { displays::clear_window(app, &s, &d.desktop); }
+    }
 }
 
 fn create_desktop_for(app: &AppHandle, d: &Display) {
     let s = st(app);
-    if let Some(w) = app.get_webview_window(&d.desktop) { place_desktop(app, &w, d.mon); return; }
+    if let Some(w) = app.get_webview_window(&d.desktop) {
+        place_desktop(app, &w, d.mon);
+        if !s.hidden.load(SeqCst) {
+            if w.is_minimized().unwrap_or(false) { let _ = w.unminimize(); }
+            if !w.is_visible().unwrap_or(true) { let _ = w.show(); }
+        }
+        if !s.edit.load(SeqCst) { pin(&w); }
+        return;
+    }
     let w = match WebviewWindowBuilder::new(app, d.desktop.as_str(), WebviewUrl::App("renderer/desktop.html".into()))
         .title("GlassDesk").transparent(true).decorations(false).skip_taskbar(true).shadow(false)
         .resizable(false).focused(false).visible(false).disable_drag_drop_handler().build() { Ok(w) => w, Err(_) => return };
@@ -312,11 +343,12 @@ fn dock_geom(s: &St, m: Mon) -> (i32, i32, u32, u32) {
 fn sync_dock(app: &AppHandle) {
     let s = st(app);
     let enabled = s.cfg.lock().unwrap()["dock"]["enabled"].as_bool().unwrap_or(true);
-    for d in displays::all(&s) {
-        if enabled {
-            if !d.library(&s) { sync_dock_for(app, &s, &d); }
+    for d in displays::all(&s).iter() {
+        if enabled && d.panels.load(SeqCst) {
+            if !d.library(&s) { sync_dock_for(app, &s, d); }
         } else {
-            s.library.store(usize::MAX, SeqCst);
+            if !enabled { s.library.store(usize::MAX, SeqCst); }
+            if app.get_webview_window(&d.dock).is_none() { continue; }
             displays::clear_window(app, &s, &d.dock);
             *d.back.lock().unwrap() = Back::default();
         }
@@ -325,7 +357,7 @@ fn sync_dock(app: &AppHandle) {
 
 fn sync_dock_for(app: &AppHandle, s: &St, d: &Display) {
     let existing = app.get_webview_window(&d.dock);
-    let (x, y, w, h) = dock_geom(s,d.mon);
+    let (x, y, w, h) = dock_geom(s,d.work_area());
     if let Some(win) = existing {
         let _ = win.set_position(PhysicalPosition::new(x, y));
         let _ = win.set_size(PhysicalSize::new(w, h));
@@ -354,10 +386,11 @@ fn bar_on(s: &St) -> bool { s.alarm.lock().unwrap().is_some() || s.cfg.lock().un
 fn sync_bar(app: &AppHandle) {
     let s = st(app);
     let enabled = bar_on(&s);
-    for d in displays::all(&s) {
-        if enabled { sync_bar_for(app, &d); }
+    for d in displays::all(&s).iter() {
+        if enabled && d.panels.load(SeqCst) { sync_bar_for(app, d); }
         else {
-            bar_keys(app, &d, false);
+            if app.get_webview_window(&d.bar).is_none() { continue; }
+            bar_keys(app, d, false);
             displays::clear_window(app, &s, &d.bar);
             d.bar_open.store(false, SeqCst);
             *d.bar_seq.lock().unwrap() = 0.0;
@@ -368,9 +401,8 @@ fn sync_bar(app: &AppHandle) {
 }
 fn sync_bar_for(app: &AppHandle, d: &Display) {
     let existing = app.get_webview_window(&d.bar);
-    let m = d.mon;
-    let h = ((520.0 * m.scale).round() as u32).min(m.h as u32);
-    let place = |w: &WebviewWindow| { let _ = w.set_position(PhysicalPosition::new(m.x, m.y)); let _ = w.set_size(PhysicalSize::new(m.w as u32, h)); emit_pos(app, w); };
+    let (x,y,width,h) = bar_geom(d.mon);
+    let place = |w: &WebviewWindow| { let _ = w.set_position(PhysicalPosition::new(x, y)); let _ = w.set_size(PhysicalSize::new(width, h)); emit_pos(app, w); };
     if let Some(w) = existing { place(&w); return; }
     // окно всё время спрятано и ничего не тратит; показывает его поток курсора, когда мышь у верхнего края
     let Ok(w) = WebviewWindowBuilder::new(app, d.bar.as_str(), WebviewUrl::App("renderer/bar.html".into()))
@@ -485,7 +517,7 @@ fn sys_do(app: AppHandle, action: String) {
     match action.as_str() {
         "pw:off" | "pw:restart" => { save(&s); sys::power_off(action == "pw:restart"); }
         "pw:sleep" => {
-            let h = app.get_webview_window("desktop").and_then(|w| hwnd_of(&w)).map(|h| h.0 as isize).unwrap_or(0);
+            let h = app.get_webview_window(&displays::at_cursor(&s).desktop).and_then(|w| hwnd_of(&w)).map(|h| h.0 as isize).unwrap_or(0);
             // чуть ждём: отпущенная кнопка мыши не должна тут же разбудить ноутбук
             std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(900)); if !sys::sleep(h) { win::toast(AUMID, "GlassDesk", "На этом компьютере спящий режим выключен в настройках Windows"); } });
         }
@@ -523,7 +555,16 @@ fn open_library(app: &AppHandle) {
         std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(900)); open_library(&a); });
         return;
     }
+    if s.recovering.load(SeqCst) { return; }
     let d = displays::at_cursor(&s);
+    if !d.panels.load(SeqCst) {
+        let a = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(850));
+            if displays::at_cursor(&st(&a)).panels.load(SeqCst) { open_library(&a); }
+        });
+        return;
+    }
     let Some(w) = app.get_webview_window(&d.dock) else { return };
     if s.library.compare_exchange(usize::MAX, d.id, SeqCst, SeqCst).is_err() { return; }
     let m = d.mon;
@@ -555,9 +596,9 @@ fn set_edit_mode(app: &AppHandle, v: bool) {
     win::DESK_FREE.store(v, SeqCst);
     let show = v && s.hidden.swap(false, SeqCst);
     let focus = displays::at_cursor(&s).id;
-    for d in displays::all(&s) {
+    for d in displays::all(&s).iter() {
         let Some(w) = app.get_webview_window(&d.desktop) else { continue };
-        if show { let _ = w.show(); }
+        if show { let _ = w.show(); let _ = app.emit_to(d.desktop.as_str(),"desk:covered",d.covered.load(SeqCst)||!d.panels.load(SeqCst)); }
         let _ = w.set_always_on_top(v);
         let _ = w.set_ignore_cursor_events(!v);
         if v {
@@ -573,8 +614,10 @@ fn set_edit_mode(app: &AppHandle, v: bool) {
 
 fn set_widgets_hidden(app: &AppHandle, v: bool) {
     st(app).hidden.store(v, SeqCst);
-    for d in displays::all(&st(app)) {
-        if let Some(w) = app.get_webview_window(&d.desktop) { if v { let _ = w.hide(); } else { let _ = w.show(); pin(&w); } }
+    for d in displays::all(&st(app)).iter() {
+        if let Some(w) = app.get_webview_window(&d.desktop) { if v { let _ = w.hide(); } else { let _ = w.show(); pin(&w); }
+            let _ = app.emit_to(d.desktop.as_str(),"desk:covered",v || d.covered.load(SeqCst) || !d.panels.load(SeqCst));
+        }
     }
     update_tray(app);
 }
@@ -609,7 +652,8 @@ fn update_tray(app: &AppHandle) {
     let hide_label = if s.hidden.load(SeqCst) { "Показать виджеты" } else { "Скрыть виджеты" };
     let items: Vec<(String, String)> = vec![
         ("tray:settings".into(), "Настройки GlassDesk".into()), ("tray:lib".into(), "Библиотека приложений".into()),
-        ("tray:update".into(), upd_label), ("tray:edit".into(), edit_label.into()), ("tray:hide".into(), hide_label.into()),
+        ("tray:update".into(), upd_label), ("tray:restore".into(), "Восстановить экраны".into()),
+        ("tray:edit".into(), edit_label.into()), ("tray:hide".into(), hide_label.into()),
     ];
     if let Ok(menu) = Menu::new(app) {
         for (id, label) in items { if let Ok(i) = MenuItem::with_id(app, id, label, true, None::<&str>) { let _ = menu.append(&i); } }
@@ -734,8 +778,8 @@ fn scan_apps(app: &AppHandle, force: bool) {
 /* ---------------- Свободное место для нового виджета ---------------- */
 fn free_spot(app: &AppHandle, size: &str, d: &Display) -> (i64, i64) {
     // Widget positions are local logical pixels, independent of monitor order and DPI.
-    let m = d.mon;
-    let (wx, wy, ww, wh) = if d.id == 0 { work_area_logical(app) } else {
+    let m = d.work_area();
+    let (wx, wy, ww, wh) = if m.x == 0 && m.y == 0 { work_area_logical(app) } else {
         (0, 0, (m.w as f64 / m.scale) as i64, ((m.work_bottom-m.y) as f64 / m.scale) as i64)
     };
     let (cw, ch) = defaults::size_of(size);
@@ -921,14 +965,13 @@ fn quit(app: &AppHandle) {
 /* ---------------- Применить настройки ---------------- */
 fn apply_all(app: &AppHandle) {
     let s = st(app);
-    sync_dock(app);
-    sync_bar(app);
+    if !s.recovering.load(SeqCst) { sync_dock(app); sync_bar(app); }
     s.snow_active.store(s.cfg.lock().unwrap()["effects"]["snow"].as_bool().unwrap_or(false), SeqCst);
     let (hide_tb, autostart) = { let c = s.cfg.lock().unwrap(); (c["system"]["hideTaskbar"].as_bool().unwrap_or(false), c["system"]["autostart"].as_bool().unwrap_or(true)) };
     if hide_tb != s.taskbar_hidden.load(SeqCst) {
         s.taskbar_hidden.store(hide_tb, SeqCst);
         let a = app.clone();
-        std::thread::spawn(move || { win::com_init(); if hide_tb { hide_taskbar(&a); } else { restore_taskbar(&a); } std::thread::sleep(Duration::from_millis(300)); sync_dock(&a); });
+        std::thread::spawn(move || { win::com_init(); if hide_tb { hide_taskbar(&a); } else { restore_taskbar(&a); } std::thread::sleep(Duration::from_millis(300)); if !st(&a).recovering.load(SeqCst) { sync_dock(&a); } });
     }
     #[cfg(not(debug_assertions))]
     if let Ok(exe) = std::env::current_exe() { win::set_autostart(autostart, &exe); }
@@ -943,7 +986,9 @@ fn get_state(app: AppHandle, window: WebviewWindow) -> Value {
     let pos = window.outer_position().map(|p| { let sc = window.scale_factor().unwrap_or(1.0); json!({ "x": p.x as f64 / sc, "y": p.y as f64 / sc }) }).unwrap_or(json!({ "x": 0, "y": 0 }));
     let installed = std::env::current_exe().map(|e| e.starts_with(install_dir())).unwrap_or(false);
     let d = displays::for_window(&s, window.label());
-    json!({ "config": cfg_get(&app), "wallpaper": wall_state(&app, &d), "screen": d.id,
+    let wall = if window.label() == "settings" { settings_wall(&app,&displays::all(&s)) } else { wall_state(&app,&d) };
+    json!({ "config": cfg_get(&app), "wallpaper": wall, "screen": d.id,
+            "covered": d.covered.load(SeqCst) || !d.panels.load(SeqCst) || s.hidden.load(SeqCst),
             "previewNumber": preview_update::build(), "winPos": pos, "editMode": s.edit.load(SeqCst),
             "sizes": defaults::sizes(), "types": defaults::types(), "presets": defaults::presets(), "version": VERSION, "preview": cfg!(debug_assertions), "installed": installed })
 }
@@ -964,8 +1009,9 @@ fn widget_add(app: AppHandle, window: WebviewWindow, kind: String, size: String,
     let Some(t) = types.get(&kind) else { return String::new() };
     let sizes: Vec<String> = t["sizes"].as_array().unwrap().iter().filter_map(|x| x.as_str().map(String::from)).collect();
     let size = if sizes.contains(&size) { size } else { sizes[0].clone() };
-    let id = screen.unwrap_or_else(|| screens::index(window.label()));
-    let Some(d) = displays::all(&st(&app)).get(id).cloned() else { return String::new() };
+    let s = st(&app);
+    let id = screen.unwrap_or_else(|| displays::for_window(&s,window.label()).id);
+    let Some(d) = displays::all(&s).iter().find(|d|d.id == id).cloned() else { return String::new() };
     let (x,y) = free_spot(&app, &size, &d);
     let mut opts = opts.unwrap_or(json!({}));
     if kind == "countdown" && opts["events"].is_null() { opts = json!({ "events": [{ "id": defaults::uid("c"), "title": "Новый год", "date": "2027-01-01T00:00" }], "style": "flip" }); }
@@ -974,7 +1020,6 @@ fn widget_add(app: AppHandle, window: WebviewWindow, kind: String, size: String,
     if kind == "text" && opts["text"].is_null() { opts = json!({ "text": "peace\nof mind" }); }
     if kind == "music" && opts["style"].is_null() { opts["style"] = json!("cover"); }
     let id = defaults::uid("w");
-    let s = st(&app);
     s.cfg.lock().unwrap()["widgets"].as_array_mut().unwrap().push(json!({ "id": id, "type": kind, "size": size, "screen": d.id, "x": x, "y": y, "opts": opts }));
     save(&s);
     broadcast_cfg(&app);
@@ -1003,6 +1048,10 @@ fn widget_photo(app: AppHandle, id: String) {
 fn photos_add(app: AppHandle, id: String, paths: Vec<String>) { add_photos(&app, &id, paths); }
 #[tauri::command]
 fn photos_clear(app: AppHandle, id: String) { widget_mut(&app, &id, |w| { w["opts"]["files"] = json!([]); }); }
+#[tauri::command]
+fn restore_screens() {
+    win::DISPLAY_EVENTS.fetch_or(screens::MANUAL,SeqCst);
+}
 #[tauri::command]
 fn set_edit_mode_cmd(app: AppHandle, v: bool) { set_edit_mode(&app, v); }
 #[tauri::command]
@@ -1377,6 +1426,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 std::thread::spawn(move || { update_check(&a,false); });
             }
         }
+        ("tray", "restore") => restore_screens(),
         ("tray", "edit") => { let v = !s.edit.load(SeqCst); set_edit_mode(app, v); }
         ("tray", "hide") => { let v = !s.hidden.load(SeqCst); set_widgets_hidden(app, v); }
         ("tray", "quit") => quit(app),
@@ -1492,23 +1542,35 @@ fn start_threads(app: &AppHandle) {
         std::thread::sleep(Duration::from_millis(35));
         let s = st(&a);
         if s.quitting.load(SeqCst) { break; }
+        if s.recovering.load(SeqCst) { last_cur = (i32::MIN,i32::MIN); continue; }
         let (cx, cy) = win::cursor();
         let displays = displays::all(&s);
         let moved = (cx, cy) != last_cur;
         last_cur = (cx, cy);
         let mut bar_visible = false;
-        for d in &displays {
-            if moved && s.snow_active.load(SeqCst) && !s.hidden.load(SeqCst) && !d.covered.load(SeqCst) {
-                if let Some((wx,wy,sc)) = s.geo.lock().unwrap().get(&d.desktop).copied() {
-                    let _ = a.emit_to(d.desktop.as_str(), "cursor", ((cx-wx) as f64/sc, (cy-wy) as f64/sc));
+        let forced = s.alarm.lock().unwrap().is_some() || s.cfg.lock().unwrap()["bar"]["mode"] == "always";
+        let snow = moved && s.snow_active.load(SeqCst) && !s.hidden.load(SeqCst);
+        for d in displays.iter().filter(|d|d.surface.load(SeqCst)) {
+            let here = d.mon.contains(cx,cy);
+            let was = d.hover.swap(here,SeqCst);
+            let panels = d.panels.load(SeqCst);
+            if here || was {
+                // Send one exit coordinate, and release any captured control on mouse-up.
+                if !here && sys::mouse_down() { d.hover.store(true,SeqCst); }
+                if snow && panels && !d.covered.load(SeqCst) {
+                    let pos = s.geo.lock().unwrap().get(&d.desktop).copied();
+                    if let Some((wx,wy,sc)) = pos {
+                        let _ = a.emit_to(d.desktop.as_str(), "cursor", ((cx-wx) as f64/sc, (cy-wy) as f64/sc));
+                    }
                 }
+                update_hit_tests(&a,&s,d,cx,cy);
             }
-            update_hit_tests(&a,&s,d,cx,cy);
-            bar_visible |= update_bar(&a,&s,d,cx,cy);
+            let need_bar = panels && (here || was || forced || d.bar_state.lock().unwrap().shown());
+            if need_bar { bar_visible |= update_bar(&a,&s,d,cx,cy); }
         }
         s.bar_vis.store(bar_visible, SeqCst);
         if let Some((l,t,r,b)) = preview::rect() {
-            let d = displays.get(s.pv_owner.load(SeqCst)).unwrap_or(&displays[0]);
+            let d = displays.iter().find(|d|d.id == s.pv_owner.load(SeqCst)).unwrap_or(&displays[0]);
             let gap = (34.0 * d.mon.scale) as i32;
             let on = s.pv_want.load(SeqCst) || (cx >= l - 8 && cx <= r + 8 && cy >= t - 8 && cy <= b + gap);
             pv_away = if on && !d.library(&s) && *d.fg.lock().unwrap() != "full" { 0 } else { pv_away + 1 };
@@ -1530,11 +1592,11 @@ fn start_threads(app: &AppHandle) {
             tick += 1;
             let s = st(&a);
             if s.quitting.load(SeqCst) { break; }
-            if tick % 8 == 0 { displays::refresh(&a,&s); }
+            if s.recovering.load(SeqCst) { continue; }
             let fg = win::foreground();
             let own = fg.as_ref().map(|f| f.pid == std::process::id()).unwrap_or(true);
             if !own { *s.last_fg.lock().unwrap() = win::fg_hwnd(); }
-            let (n,size) = { let c = s.cfg.lock().unwrap(); ((c["dock"]["items"].as_array().map(|x| x.len()).unwrap_or(4) + s.opened.lock().unwrap().len()) as f64 + 1.0, c["dock"]["size"].as_f64().unwrap_or(54.0)) };
+            let (n,size,zoom) = { let c = s.cfg.lock().unwrap(); ((c["dock"]["items"].as_array().map(|x| x.len()).unwrap_or(4) + s.opened.lock().unwrap().len()) as f64 + 1.0, c["dock"]["size"].as_f64().unwrap_or(54.0), c["dock"]["magnify"].as_f64().unwrap_or(1.6)) };
             let shell = fg.as_ref().is_some_and(|f| matches!(f.class.as_str(), "Windows.UI.Core.CoreWindow" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging"));
             if shell != was_shell { was_shell = shell; let _ = a.emit("dock:start",shell); }
             if tick % 6 == 0 { keep_taskbar(&a,shell); }
@@ -1543,36 +1605,36 @@ fn start_threads(app: &AppHandle) {
                 !win::zoomed(win::fg_hwnd()));
             // Enumerate once per tick, independent of the number of displays.
             let windows = win::windows_list(false);
+            let maximized: Vec<_> = windows.iter().filter(|w| !w.iconic && win::zoomed(w.h)).map(|w|w.rect).collect();
             let mut programs = None;
-            for d in displays::all(&s) {
-                let m = d.mon;
-                let dock = a.get_webview_window(&d.dock);
+            for d in displays::all(&s).iter().filter(|d|d.panels.load(SeqCst)) {
+                let m = d.work_area();
                 {
                     let mut b = d.back.lock().unwrap();
                     if b.excl && b.at.map(|t| t.elapsed() > Duration::from_millis(1500)).unwrap_or(true) {
                         b.excl = false; b.sum = 0;
                         drop(b);
-                        if let Some(h) = dock.as_ref().and_then(hwnd_of) { win::exclude_from_capture(h,false); }
+                        if let Some(h) = a.get_webview_window(&d.dock).as_ref().and_then(hwnd_of) { win::exclude_from_capture(h,false); }
                     }
                 }
                 if d.library(&s) { continue; }
-                let (dx,dy,dw,dh) = dock_geom(&s,m);
+                let (dx,dy,dw,dh) = m.dock(size,zoom,s.taskbar_hidden.load(SeqCst));
                 let half = ((((size+8.0)*n+40.0)*m.scale/2.0) as i32).min(dw as i32/2);
                 let (cx,bottom) = (dx+dw as i32/2,dy+dh as i32);
                 let (pl,pr,pt) = (cx-half,cx+half,bottom-((size+32.0)*m.scale) as i32);
                 let near = |w: &win::Win| !w.iconic && w.rect.0 < pr && w.rect.2 > pl && w.rect.1 < bottom && w.rect.3 > pt;
                 let over = windows.iter().any(near);
                 let full = game.is_some_and(|f| m.covered_by(f.rect));
-                let covered = full || windows.iter().any(|w| !w.iconic && m.center_in(w.rect) && win::zoomed(w.h));
+                let covered = full || maximized.iter().any(|rect|m.center_in(*rect));
                 if covered != d.covered.swap(covered,SeqCst) || tick % 56 == 0 {
-                    let _ = a.emit_to(d.desktop.as_str(), "desk:covered",covered);
+                    let _ = a.emit_to(d.desktop.as_str(), "desk:covered",covered || s.hidden.load(SeqCst));
                 }
                 let state = if full { "full" }
                     else if over && programs.get_or_insert_with(||win::windows_list(true)).iter().any(near) { "overlap" }
                     else { "none" };
                 let prev = std::mem::replace(&mut *d.fg.lock().unwrap(),state);
                 if prev != state || tick % 28 == 0 {
-                    if let Some(w) = &dock {
+                    if let Some(w) = a.get_webview_window(&d.dock) {
                         if full && prev != state { let _ = w.hide(); }
                         else if !full && prev == "full" { let _ = w.show(); let _ = w.set_always_on_top(true); }
                     }
@@ -1934,6 +1996,8 @@ fn self_install() -> bool {
 
 /* ================= main ================= */
 fn main() {
+    // Set transparency before WebView2 creates its first composition surface.
+    std::env::set_var("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "00000000");
     // Wait for the previous process to release its tray, cursor and single-instance lock.
     let updated_preview = preview_update::finish_restart();
     if !cfg!(debug_assertions) && self_install() { return; }
@@ -1980,14 +2044,12 @@ fn main() {
             let wa = work_area_logical(&h);
             let (cfg, fresh) = load_cfg(&data, wa);
             let apps_cache: Vec<Value> = std::fs::read_to_string(data.join("apps.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            let mut initial = displays::detect(&h);
-            if initial.is_empty() { initial.push(mon(&h)); }
-            let initial_displays = initial.into_iter().enumerate().map(|(i,m)| Arc::new(Display::new(i,m))).collect();
+            let initial_displays = displays::initial(&h,&data,&cfg);
             let state: S = Arc::new(St {
                 snow_active: AtomicBool::new(cfg["effects"]["snow"].as_bool().unwrap_or(false)),
                 cfg: Mutex::new(cfg), data: data.clone(), edit: AtomicBool::new(false), hidden: AtomicBool::new(false),
                 taskbar_hidden: AtomicBool::new(false), library: AtomicUsize::new(usize::MAX), pv_owner: AtomicUsize::new(0),
-                displays: Mutex::new(initial_displays), quitting: AtomicBool::new(false),
+                displays: Mutex::new(initial_displays), recovering: AtomicBool::new(false), quitting: AtomicBool::new(false),
                 hits: Mutex::new(HashMap::new()), inside: Mutex::new(HashMap::new()), geo: Mutex::new(HashMap::new()),
                 wall: Mutex::new((String::new(), 0)), apps: Mutex::new(apps_cache), apps_at: Mutex::new(None), apps_busy: AtomicBool::new(false),
                 update: Mutex::new(json!({ "status": "idle", "current": VERSION })), manifest: Mutex::new(None), preview_release: Mutex::new(None),
@@ -2022,6 +2084,7 @@ fn main() {
             create_desktop(&h);
             apply_all(&h);
             start_threads(&h);
+            displays::watch(h.clone());
             let h2 = h.clone();
             std::thread::spawn(move || { ensure_dock_icons(&h2); std::thread::sleep(Duration::from_secs(8)); scan_apps(&h2, false); });
             if updated_preview {
@@ -2035,7 +2098,7 @@ fn main() {
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             get_state, config_set, widget_add, widget_update, widget_remove, widget_photo, photos_add, photos_clear,
-            set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
+            restore_screens, set_edit_mode_cmd, open_settings_cmd, win_close, win_min, win_max, app_quit, media_ctl, set_hit_rects,
             dock_launch, dock_context, dock_add, dock_pick, dock_remove, dock_move, library_open, library_close, library_closed_cmd,
             apps_list, apps_rescan, apps_launch, apps_context, launch_app, pointer_set, wall_file, wall_catalog, themes::theme_set, wall_art, wall_system, wall_fit, reset_all, uninstall,
             update_state, update_check_cmd, preview_install_cmd, update_download_cmd, update_apply_cmd, notify, open_url,

@@ -14,9 +14,16 @@ const path=require('node:path');
       await page.addInitScript(preview=>{
         const config={dock:{items:[{builtin:'files',id:'f',name:'Files'}],enabled:true,size:54,magnify:1.4},bar:{quick:['search','tasks'],opacity:92,enabled:true,wifi:true,vol:true,bt:true,clock:true,lang:true,app:true,pw:true},system:{previewAutoUpdate:true},widgets:[],effects:{snow:false,snowAmount:37,snowSettle:true,snowman:true,rain:true},glass:{},pointerPack:'system'};
         if(location.pathname.endsWith('/bar.html'))config.bar={mode:'always',pw:true,quick:['tray']};
+        if(location.pathname.endsWith('/desktop.html')) {
+          config.effects={snow:true,snowAmount:5,snowman:false};
+          config.widgets=[{id:'one',x:1420,y:900},{id:'two',x:1630,y:900},{id:'other',screen:1,x:0,y:0}]
+            .map(w=>({...w,type:'clock',size:'small',opts:{bare:true}}));
+        }
         window.calls=[];
         const handlers={};
         window.pushUpdate=state=>handlers.update(state);
+        window.pushScreens=slots=>handlers.wallpaper({slots,screens:slots.length});
+        window.cover=value=>handlers['desk:covered'](value);
         window.api={
           getState:async()=>({config,preview,previewNumber:'42',winPos:{x:0,y:0},wallpaper:{screens:2},version:'test',sizes:{small:[170,170]},types:{clock:{name:'Часы',sizes:['small']}},presets:{}}),
           addWidget:async(type,size,opts,screen)=>{
@@ -49,11 +56,15 @@ const path=require('node:path');
             calls.push(['install',number]);
             return new Promise(resolve=>{window.finishInstall=resolve});
           },
+          restoreScreens:async()=>{calls.push(['restore']); handlers['screens:restored']();},
+          setHitRects:rects=>{window.hitRects=rects},
+          deskInteractive(){},
           setEditMode:v=>calls.push(['edit',v]),
           close:()=>calls.push(['close']),
           pointerSet:async(k,p,spot,size)=>calls.push(['cursor',k,p.length,p.some(x=>x>0),spot,size]),
           setConfig:async patch=>{
-            if(patch.bar)Object.assign(config.bar,patch.bar);
+            if (patch.system) Object.assign(config.system,patch.system);
+            else if(patch.bar)Object.assign(config.bar,patch.bar);
             else Object.assign(config,patch);
             calls.push(['set',patch]);
             handlers.config(config);
@@ -120,6 +131,13 @@ const path=require('node:path');
         await page.evaluate(()=>pushUpdate({status:'idle'}));
         await click('[data-s="home"]');
       }
+      await click('[data-s="system"]');
+      await click('[data-act="restoreScreens"]');
+      assert.deepEqual(await last(),['restore']);
+      assert.match(await page.locator('#screenStatus').innerText(),/обновлены/);
+      await click('[data-k="system.displayMode"] [data-v="focus"]');
+      assert.deepEqual(await last(),['set',{system:{displayMode:'focus'}}]);
+      await click('[data-k="system.displayMode"] [data-v="auto"]');
       await page.evaluate(()=>GD.cfg.widgets.push({type:'clock',id:'legacy',size:'small',x:10,y:15,opts:{}}));
       await click('[data-s="widgets"]');
       assert.ok(await page.locator('[data-del="legacy"]').isVisible());
@@ -130,6 +148,15 @@ const path=require('node:path');
       assert.ok(await page.locator('[data-del="extra"]').isVisible());
       await click('[data-screenpicker] [data-v="0"]');
       assert.equal(await page.locator('[data-del="extra"]').count(),0);
+      assert.ok(await page.locator('[data-del="legacy"]').isVisible());
+      await page.evaluate(()=>pushScreens([1,0]));
+      await click('[data-screenpicker] button:first-child');
+      assert.ok(await page.locator('[data-del="extra"]').isVisible());
+      await page.evaluate(()=>pushScreens(Array.from({length:100},(_,i)=>i)));
+      assert.equal(await page.locator('#widgetMonitor option').count(),100);
+      await page.selectOption('#widgetMonitor','99');
+      assert.equal(await page.locator('[data-del]').count(),0);
+      await page.evaluate(()=>pushScreens([0,1]));
       assert.ok(await page.locator('[data-del="legacy"]').isVisible());
       await click('[data-s="home"]');
       assert.equal(await page.locator('.desk .mw').count(),1);
@@ -298,6 +325,23 @@ const path=require('node:path');
       await page.locator('input[aria-label="Player"]').press('ArrowRight');
       await page.waitForFunction(()=>calls.some(c=>c[0]==='mix'&&c[1].kind==='app'));
       assert.deepEqual(await last(),['mix',{kind:'app',id:'p',level:41}]);
+      await page.setViewportSize({width:1920,height:1079});
+      await page.goto('https://glassdesk.test/renderer/desktop.html');
+      await page.waitForFunction(()=>window.hitRects?.length===2);
+      const positions=()=>page.locator('#layer .card').evaluateAll(cards=>cards.map(c=>[c.offsetLeft,c.offsetTop]));
+      const initial=await positions();
+      assert.deepEqual(initial,[[1420,900],[1630,900]]);
+      assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgba(0, 0, 0, 0)');
+      await page.setViewportSize({width:1536,height:863});
+      await page.waitForFunction(()=>[...document.querySelectorAll('#layer .card')].every(c=>c.offsetTop+c.offsetHeight<=863 && c.offsetLeft+c.offsetWidth<=1536));
+      const [a,b]=await positions();
+      assert.ok(Math.abs(a[0]-b[0])>=170 || Math.abs(a[1]-b[1])>=170);
+      await page.evaluate(()=>cover(true));
+      assert.equal(await page.evaluate(()=>document.querySelector('#fxFront').width),1);
+      await page.evaluate(()=>cover(false));
+      await page.setViewportSize({width:1920,height:1079});
+      await page.waitForFunction(()=>document.querySelector('#layer .card').offsetTop===900 && document.querySelector('#fxFront').width===1920);
+      assert.deepEqual(await positions(),initial);
       assert.deepEqual(errors,[]);
       console.log('Settings interactions passed, preview='+preview);
       await page.close();

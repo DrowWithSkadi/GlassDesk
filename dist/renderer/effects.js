@@ -12,11 +12,22 @@ const FX = (() => {
   const on = (k) => !!cfg[k];
   const amt = (k, d = 50) => (cfg[k + 'Amount'] ?? d) / 100;
 
+  const hasBackground = () => on('aurora') || on('stars') || on('shooting') || on('rays') || on('fog') || on('dust');
+  const hasForeground = () => on('snow') || on('rain');
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const next = Math.min(window.devicePixelRatio || 1, multi ? 1.25 : 1.5);
+    if (W !== innerWidth || H !== innerHeight || next !== dpr) { fogImg = null; st.stars = []; }
+    dpr = next;
     W = innerWidth; H = innerHeight;
-    for (const [c, x] of [[cvB, ctxB], [cvF, ctxF]]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
-    fogImg = null; st.stars = [];
+    // Do not reserve a full-resolution backing store for inactive layers.
+    for (const [c, x, enabled] of [[cvB,ctxB,hasBackground()], [cvF,ctxF,hasForeground()]]) {
+      const w = enabled && !paused ? Math.max(1,Math.round(W*dpr)) : 1;
+      const h = enabled && !paused ? Math.max(1,Math.round(H*dpr)) : 1;
+      c.style.display = enabled && !paused ? '' : 'none';
+      if (c.width !== w) c.width = w;
+      if (c.height !== h) c.height = h;
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
   }
 
   /* ---------- Снег с оседанием ---------- */
@@ -1152,23 +1163,27 @@ const FX = (() => {
     }
   }
 
-  function anyOn() { return ['snow', 'rain', 'fog', 'stars', 'shooting', 'aurora', 'rays', 'dust'].some(on); }
+  function anyOn() { return hasForeground() || hasBackground(); }
 
-  let gap = 14, avg = 16, late = 0, backOn = null, paused = false;
-  function frame(now) {
-    if (!running) return;
+  let gap = 14, avg = 16, late = 0, paused = false, multi = false, queued = false;
+  function schedule() {
+    if (!running || queued) return;
+    queued = true;
     requestAnimationFrame(frame);
-    if (now - last < gap) return;
+  }
+  function frame(now) {
+    queued = false;
+    if (!running) return;
+    schedule();
+    if (!W || !H || now - last < (multi ? Math.max(31,gap) : gap)) return;
     const ms = now - last, dt = Math.min(3, ms / 33.3);
     last = now;
     // ноутбук не успевает 60 кадров — переходим на ровные 30, это плавнее, чем рывки
     if (gap < 30 && ms < 400) { avg += (ms - avg) * 0.02; if (avg > 25 && ++late > 90) gap = 31; else if (avg <= 25) late = 0; }
     const t = now - t0;
     // пустой задний слой вообще выключен — видеокарте не нужно его складывать
-    const back = on('aurora') || on('stars') || on('shooting') || on('rays') || on('fog') || on('dust');
-    if (back !== backOn) { backOn = back; cvB.style.display = back ? '' : 'none'; }
-    if (back) ctxB.clearRect(0, 0, W, H);
-    ctxF.clearRect(0, 0, W, H);
+    if (hasBackground()) ctxB.clearRect(0, 0, W, H);
+    if (hasForeground()) ctxF.clearRect(0, 0, W, H);
     ctx = ctxB; // задний слой — за виджетами
     if (on('aurora')) drawAurora(t);
     if (on('stars')) drawStars(t);
@@ -1184,21 +1199,29 @@ const FX = (() => {
   return {
     init(back, front, rectsFn) {
       cvB = back; ctxB = back.getContext('2d'); cvF = front; ctxF = front.getContext('2d'); ctx = ctxB; getRects = rectsFn;
+      for (const layer of [cvB, cvF]) layer.addEventListener?.('contextrestored', resize);
       resize(); addEventListener('resize', resize); initMan();
     },
-    sync(effects) {
+    sync(effects, screens = 1) {
+      multi = screens > 1;
       cfg = effects || {};
+      resize();
       if (!on('snow')) { brush = null; spray.length = 0; st.snow = []; st.piles.clear(); if (SM.s) { SM.s = null; SM.parts = []; SM.rect = null; SM.onHit && SM.onHit(); } }
       if (!on('rain')) st.rain = [];
       if (!on('dust')) st.dust = [];
-      if (anyOn() && !running && !paused) { running = true; last = 0; requestAnimationFrame(frame); }
-      else if (!anyOn() && running) { running = false; ctxB && ctxB.clearRect(0, 0, W, H); ctxF && ctxF.clearRect(0, 0, W, H); }
+      if (anyOn() && !running && !paused) { running = true; last = 0; schedule(); }
+      else if (!anyOn()) running = false;
     },
-    // стол закрыт окном — замираем и не тратим ничего; откроется — продолжаем с того же места
-    pause(v) { if (v === paused) return; paused = v; if (v) running = false; else if (anyOn() && !running) { running = true; last = performance.now() - 16; requestAnimationFrame(frame); } },
+    pause(v) {
+      if (v === paused) return;
+      paused = v;
+      resize();
+      running = !paused && anyOn();
+      if (running) { last = performance.now() - 34; schedule(); }
+    },
     resetPile(id) { st.piles.delete(id); },
     // прямоугольник вокруг Снежка — чтобы по нему можно было кликнуть
-    manRect() { return SM.s && SM.rect ? SM.rect : null; },
+    manRect() { return !paused && SM.s && SM.rect ? SM.rect : null; },
     cursor(x, y) { cursorAt(x, y); },
     _man() { return SM; },
     _st() { return st; },

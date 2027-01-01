@@ -25,6 +25,68 @@ GD.scrollGesture = e => {
 // Existing settings have no screen property and belong to the primary display.
 GD.widgetsFor = (screen = 0) => GD.cfg.widgets.filter(w => (w.screen ?? 0) === screen);
 
+// Coordinates belong to the monitor's saved layout. During a resolution or DPI
+// change, solve collisions in a temporary layout without writing back to config.
+GD.widgetLayout = function (widgets, sizes, width, height) {
+  const boxes = widgets.map(item => {
+    const [w,h] = sizes[item.size] || sizes.small;
+    return {id:item.id,x:Math.round(+item.x||0),y:Math.round(+item.y||0),w,h};
+  });
+  const result = new Map();
+  const right = boxes.reduce((max,b)=>Math.max(max,b.x+b.w),0);
+  const bottom = boxes.reduce((max,b)=>Math.max(max,b.y+b.h),0);
+  // Preserve deliberate overlaps and the 20px edge allowance used in edit mode.
+  if (right <= width+20 && bottom <= height+20 && boxes.every(b=>b.x>=-20 && b.y>=-20)) {
+    for (const {id,x,y} of boxes) result.set(id,{x,y});
+    return result;
+  }
+  const gap = 10;
+  const placed = [];
+  const fit = (p, edge, available, size) => {
+    const limit = Math.max(0,available-size);
+    const margin = Math.min(12,Math.floor(limit/2));
+    const max = limit-margin;
+    const target = edge <= available ? p : margin + p*(max-margin)/Math.max(1,edge-size);
+    return Math.max(margin,Math.min(max,Math.round(target)));
+  };
+  boxes.sort((a,b)=>b.w*b.h-a.w*a.h || a.y-b.y || a.x-b.x);
+  for (const box of boxes) {
+    const {w,h,id} = box, maxX = Math.max(0,width-w), maxY = Math.max(0,height-h);
+    const tx = fit(box.x,right,width,w), ty = fit(box.y,bottom,height,h);
+    let best = {x:tx,y:ty}, score = Infinity;
+    // At every possible horizontal boundary, merge forbidden Y intervals.
+    // The nearest free point is either the target or on a widget edge.
+    for (const space of [gap,0]) {
+      const xs = new Set([tx,0,maxX]);
+      for (const p of placed) { xs.add(p.x+p.w+space); xs.add(p.x-w-space); }
+      for (const x of xs) {
+        const dx = (x-tx)**2;
+        if (x<0 || x>maxX || dx>=score) continue;
+        const consider = (lo,hi) => {
+          if (hi<lo) return;
+          const y = Math.max(lo,Math.min(ty,hi));
+          const distance = dx+(y-ty)**2;
+          if (distance<score) { score=distance; best={x,y}; }
+        };
+        let y=0;
+        for (const p of placed) {
+          if (x+w+space<=p.x || p.x+p.w+space<=x) continue;
+          consider(y,Math.min(maxY,p.y-h-space));
+          y = Math.max(y,p.y+p.h+space);
+          if (y>maxY) break;
+        }
+        consider(y,maxY);
+        if (!score) break;
+      }
+      if (Number.isFinite(score)) break;
+    }
+    result.set(id,best);
+    placed.push({...best,w,h});
+    placed.sort((a,b)=>a.y-b.y);
+  }
+  return result;
+};
+
 GD.init = async function () {
   document.addEventListener('wheel', GD.scrollGesture,{passive:false});
   const s = await api.getState();
@@ -154,8 +216,12 @@ GD.applyVars = function () {
 
 GD.loadWall = function (w) {
   if (!w || !w.url) return;
+  if (GD.wallURL === w.url) { GD.updateGlass(); return; }
+  GD.wallURL = w.url;
   const img = new Image();
+  img.onerror = () => { if (GD.wallURL === w.url) GD.wallURL = null; };
   img.onload = () => {
+    if (GD.wallURL !== w.url) return;
     GD.img = { w: img.naturalWidth, h: img.naturalHeight, url: w.url };
     document.documentElement.style.setProperty('--wall', `url("${w.url}")`);
     GD.updateGlass();
@@ -232,6 +298,7 @@ GD.sampleWall = function (url) {
   GD.lum = null;
   const im = new Image(); im.crossOrigin = 'anonymous';
   im.onload = () => {
+    if (GD.wallURL !== url) return;
     try {
       const c = document.createElement('canvas'); c.width = 96; c.height = Math.max(8, Math.round(96 * im.naturalHeight / im.naturalWidth));
       const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, c.width, c.height);

@@ -46,7 +46,9 @@ const View = {themes:()=>Themes.view()};
 /* ---------- Главная ---------- */
 function miniDesk() {
   const D = GD.display, S = GD.state.sizes, pc = (v, t) => (v / t * 100).toFixed(2) + '%';
-  const ws = GD.widgetsFor(0).map((w) => { const [a, b] = S[w.size] || S.small; return `<div class="mw${w.opts && w.opts.bare ? ' bare' : ''}" title="${esc((GD.state.types[w.type] || {}).name || '')}" style="left:${pc(w.x - D.x, D.width)};top:${pc(w.y - D.y, D.height)};width:${pc(a, D.width)};height:${pc(b, D.height)}">${ln(w.type, 18)}</div>`; }).join('');
+  const widgets = GD.widgetsFor(GD.state.wallpaper?.slots?.[0] ?? 0);
+  const positions = GD.widgetLayout(widgets,S,D.width,D.height-1);
+  const ws = widgets.map((w) => { const pos = positions.get(w.id); const [a, b] = S[w.size] || S.small; return `<div class="mw${w.opts && w.opts.bare ? ' bare' : ''}" title="${esc((GD.state.types[w.type] || {}).name || '')}" style="left:${pc(pos.x, D.width)};top:${pc(pos.y, D.height)};width:${pc(a, D.width)};height:${pc(b, D.height)}">${ln(w.type, 18)}</div>`; }).join('');
   const dk = GD.cfg.dock.enabled ? `<div class="md">${GD.cfg.dock.items.slice(0, 12).map((i) => `<i>${iconOf(i)}</i>`).join('')}</div>` : '';
   return `<div class="stage desk${GD.cfg.effects.snow && GD.cfg.effects.snowSettle ? ' snow' : ''}" style="aspect-ratio:${D.width}/${D.height}"><div class="w"></div>${ws}${dk}</div>`;
 }
@@ -83,12 +85,15 @@ const THUMB = {
 };
 const THW = { analog: 56, pomodoro: 56, ringclock: 56, folder: 47, text: 74 };
 const thumb = (t) => `<div class="th"><div class="cardlet"${t === 'dayname' || t === 'text' ? ' style="background:none;box-shadow:none;backdrop-filter:none"' : ''}><svg width="${(THW[t] || 90) * 1.25}" height="60" viewBox="0 0 ${THW[t] || 90} 50">${THUMB[t] || ''}</svg></div></div>`;
-let openW = null, widgetScreen = 0;
+let openW = null, widgetScreen = null;
 View.widgets = () => {
-  const count = GD.state.wallpaper?.screens || 1;
-  if (widgetScreen >= count) widgetScreen = 0;
-  const target = count > 1 ? seg('data-screenpicker',String(widgetScreen),
-    Array.from({length:count}, (_,i)=>[String(i),i ? 'Экран '+(i+1) : 'Основной'])) : '';
+  const wall = GD.state.wallpaper || {};
+  const slots = wall.slots?.length ? wall.slots : Array.from({length:wall.screens || 1}, (_,i)=>i);
+  if (!slots.includes(widgetScreen)) { widgetScreen = slots[0]; openW = null; }
+  const choices = slots.map((slot,i)=>[String(slot),i ? 'Экран '+(i+1) : 'Основной']);
+  const target = slots.length > 3
+    ? `<select id="widgetMonitor" class="btn" aria-label="Экран для виджетов">${choices.map(([slot,title])=>`<option value="${slot}" ${Number(slot)===widgetScreen?'selected':''}>${title}</option>`).join('')}</select>`
+    : slots.length > 1 ? seg('data-screenpicker',String(widgetScreen),choices) : '';
   const T = GD.state.types, wx = GD.cfg.weather || {};
   const list = GD.widgetsFor(widgetScreen).map((w) => {
     const t = T[w.type]; if (!t) return '';
@@ -290,9 +295,22 @@ function updRow() {
   const [t, n, c] = M[s] || [`Версия ${v}`, upd.checked ? `Проверено ${new Date(upd.checked).toLocaleString('ru', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}` : 'Ещё не проверялась', b('updCheck', 'Проверить обновления')];
   return `<div class="row" data-upd data-t="Обновления"><div class="wi">${ln('refresh', 19)}</div><div class="g">${t}${n ? `<small>${n}</small>` : ''}</div>${c}</div>`;
 }
+let restoring = false, restoreTimer;
+let screenStatus = 'Если после сна остался белый фон или пропали панели. Раскладка виджетов сохранится.';
+function screenProgress(busy, text) {
+  restoring = busy;
+  screenStatus = text;
+  const btn = $('[data-act="restoreScreens"]'), label = $('#screenStatus');
+  if (btn) { btn.disabled = busy; btn.textContent = busy ? 'Восстанавливаю…' : 'Восстановить'; }
+  if (label) label.textContent = text;
+}
 View.system = () => `<h2>Система</h2><h3 style="margin-top:0">Обновления</h3><div class="box">${updRow()}${GD.state.preview ?
     (GD.state.previewNumber ? row('Проверять автоматически', sw('system.previewAutoUpdate','Проверять автоматически'), 'При запуске и каждые две минуты. Установка только по нажатию кнопки.') : '') :
     row('Проверять автоматически', sw('system.autoUpdate', 'Проверять автоматически'), 'При запуске и каждые полчаса. Когда выйдет новая версия, придёт уведомление')}</div>
+  <h3>Экраны</h3><div class="box">
+    ${row('Панели и эффекты',seg('data-k="system.displayMode"',get('system.displayMode') || 'auto',[['auto','Авто'],['all','На всех'],['focus','За курсором']]),'В режиме «Авто» панели и эффекты видны на всех экранах, если их не больше восьми. Если экранов больше, они следуют за курсором. Обои и виджеты остаются на своих экранах.')}
+    ${row('Восстановить экраны',`<button class="btn" data-act="restoreScreens" ${restoring?'disabled':''}>${restoring?'Восстанавливаю…':'Восстановить'}</button>`,`<span role="status" id="screenStatus">${screenStatus}</span>`)}
+  </div>
   <h3>Запуск</h3><div class="box">${row('Запускать вместе с Windows', sw('system.autostart', 'Запускать вместе с Windows'), 'Работает в фоне, значок в трее у часов')}${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'))}</div>
   <h3>Прокрутка</h3><div class="box">${row('Скорость на тачпаде',seg('data-k="scrollSpeed"',String(GD.cfg.scrollSpeed||200),[['100','1×'],['150','1,5×'],['200','2×'],['300','3×'],['400','4×']]),'Для плавных жестов внутри GlassDesk. 1× — системная скорость.')}</div>
   <h3>Горячие клавиши</h3><div class="box">${row('Переставить виджеты', keys('Ctrl', 'Alt', 'W'))}${row('Все программы', keys('Ctrl', 'Alt', 'A'))}${row('Скрыть или показать виджеты', keys('Ctrl', 'Alt', 'H'))}${row('Открыть настройки', keys('Ctrl', 'Alt', 'G'))}</div>
@@ -372,6 +390,11 @@ function bind(root) {
     widgetScreen = Number(v); openW = null; render();
     $('#main [data-screenpicker] .on')?.focus({preventScroll:true});
   });
+  const monitor = $('#widgetMonitor',root);
+  if (monitor) monitor.onchange = () => {
+    widgetScreen = Number(monitor.value); openW = null; render();
+    $('#widgetMonitor')?.focus({preventScroll:true});
+  };
   on('[data-add]', async (b) => { b.classList.add('ok'); b.innerHTML = ln('check', 15); b.style.display = 'grid'; b.style.placeItems = 'center'; await api.addWidget(b.dataset.add, b.dataset.size, null, widgetScreen); });
   on('[data-more]', (b) => { openW = openW === b.dataset.more ? null : b.dataset.more; render(); });
   on('[data-del]', (b) => { const r = b.closest('.row'); r.style.transition = 'opacity .2s'; r.style.opacity = 0; setTimeout(() => api.removeWidget(b.dataset.del), 160); });
@@ -500,6 +523,15 @@ async function act(a) {
   if (a === 'wallFile') return api.wallFile(); if (a === 'wallSystem') return api.wallSystem(); if (a === 'wallFit') return api.wallFit(); if (a === 'dockPick') return api.dockPick(); if (a === 'quit') return api.quit();
   if (a === 'reset') { if (await ask('Сбросить настройки?', 'Виджеты, заметки, задачи и панель вернутся к начальным. Отменить это нельзя.', 'Сбросить')) await api.reset(); return; }
   if (a === 'uninstall') { if (await ask('Удалить GlassDesk?', 'Удалятся программа, ярлыки, автозапуск и все настройки вместе с заметками.', 'Удалить')) await api.uninstall(); return; }
+  if (a === 'restoreScreens') {
+    if (restoring) return;
+    screenProgress(true,'Жду, пока Windows определит экраны и масштаб.');
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(()=>screenProgress(false,'Экраны ещё не готовы. Попробуй снова.'),20000);
+    try { await api.restoreScreens(); }
+    catch { clearTimeout(restoreTimer); screenProgress(false,'Не удалось запустить восстановление.'); }
+    return;
+  }
   if (a === 'updCheck') {
     setUpd({status:'checking'});
     try { setUpd(await api.updateCheck()); } catch { setUpd({status:'offline'}); }
@@ -667,6 +699,11 @@ async function findCity() {
   const fit = () => mini(want || innerWidth < 860); fit(); addEventListener('resize', fit);
   $('#bSide').onclick = () => { want = !document.body.classList.contains('mini'); mini(want, true); };
   api.on('update', setUpd);
+  api.on('screens:restored', () => {
+    if (!restoring) return;
+    clearTimeout(restoreTimer);
+    screenProgress(false,'Окна GlassDesk обновлены. Проверь обои и панели на каждом экране.');
+  });
   const initial = upd;
   try { const state = await api.updateState(); if (upd===initial && state) upd = state; } catch (e) {}
   renderNav(); render(true); setupFind();
