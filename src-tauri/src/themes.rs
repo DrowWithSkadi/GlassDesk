@@ -19,7 +19,7 @@ pub struct Winter {
 }
 
 struct Undo {
-    original: Option<PathBuf>,
+    original: Option<wallpaper::Background>,
     before: Value,
     applied: Value,
 }
@@ -76,17 +76,6 @@ fn set_style(next: &mut Value, scene: &str, pack: &str, winter: Option<Winter>) 
     Ok(())
 }
 
-fn current_wall() -> Result<PathBuf, String> {
-    win::wallpaper_path().ok_or_else(|| "Не удалось прочитать фон Windows".into())
-}
-
-fn change_wall(current: &Path, dst: &Path) -> Result<(), String> {
-    if current != dst && !win::change_wall_image(dst) {
-        return Err("Windows не удалось сменить фон".into());
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn theme_set(
     app: AppHandle, scene: String, pack: String, mode: Mode, winter: Option<Winter>,
@@ -112,11 +101,8 @@ pub async fn theme_set(
             return Err(conflict.into());
         }
         if let Some(original) = &previous.original {
-            let current = current_wall()?;
-            if Some(current.as_path()) != applied["wallpaper"]["file"].as_str().map(Path::new) {
-                return Err(conflict.into());
-            }
-            change_wall(&current, original)?;
+            let path = applied["wallpaper"]["file"].as_str().ok_or(conflict)?;
+            wallpaper::undo(original, Path::new(path))?;
         }
         undo.take().unwrap().before
     } else {
@@ -128,18 +114,17 @@ pub async fn theme_set(
             set_style(&mut next, &scene, &pack, winter)?;
         }
         let original = if wall {
-            let current = current_wall()?;
             let dir = s.data.join("wall");
             let ext = if asset_path.ends_with(".jpg") { "jpg" } else { "png" };
             let dst = dir.join(format!("theme-{scene}.{ext}"));
-            if current != dst || !dst.exists() {
+            if !dst.exists() {
                 let asset = app.asset_resolver().get(format!("assets/{asset_path}")).ok_or("Фон не найден")?;
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 std::fs::write(&dst, asset.bytes()).map_err(|e| e.to_string())?;
             }
-            change_wall(&current, &dst)?;
+            let original = wallpaper::apply(&dst)?;
             next["wallpaper"] = json!({"mode": "file", "file": dst});
-            Some(current)
+            Some(original)
         } else {
             None
         };

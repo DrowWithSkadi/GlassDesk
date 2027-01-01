@@ -10,7 +10,7 @@
     getState: () => inv('get_state'),
     on,
     setConfig: (patch) => inv('config_set', { patch }),
-    addWidget: (type, size, opts) => inv('widget_add', { kind: type, size, opts: opts || null }),
+    addWidget: (type, size, opts, screen = null) => inv('widget_add', { kind: type, size, opts: opts || null, screen }),
     updateWidget: (id, patch) => inv('widget_update', { id, patch }),
     removeWidget: (id) => inv('widget_remove', { id }),
     pickPhoto: (id) => inv('widget_photo', { id }),

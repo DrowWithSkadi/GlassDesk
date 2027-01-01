@@ -70,8 +70,9 @@
     }
 
     function place(card, w) {
-      card.style.left = (w.x - GD.display.x) + 'px';
-      card.style.top = (w.y - GD.display.y) + 'px';
+      const [width,height] = GD.state.sizes[w.size] || GD.state.sizes.small;
+      card.style.left = Math.max(-20, Math.min(w.x, innerWidth - width + 20)) + 'px';
+      card.style.top = Math.max(-20, Math.min(w.y, innerHeight - height + 20)) + 'px';
     }
 
     function mount(w, from) {
@@ -169,7 +170,7 @@
 
     function reconcile() {
       const ids = new Set();
-      for (const w of GD.cfg.widgets) {
+      for (const w of GD.widgetsFor(GD.state.screen)) {
         ids.add(w.id);
         const i = inst.get(w.id);
         if (!i) { mount(w); continue; }
@@ -230,7 +231,7 @@
         const x = Math.round(card.offsetLeft / 4) * 4, y = Math.round(card.offsetTop / 4) * 4;
         card.style.left = x + 'px'; card.style.top = y + 'px';
         GD.updateGlass();
-        api.updateWidget(card.dataset.id, { x: x + GD.display.x, y: y + GD.display.y });
+        api.updateWidget(card.dataset.id, { x, y });
         reportHits();
       };
       card.addEventListener('pointerup', end);
@@ -354,6 +355,7 @@
     const syncSnow = () => FX.sync(GD.cfg.effects);
     GD.on('config', () => { reconcile(); syncSnow(); });
     GD.on('wallpaper', () => reconcile());
+    addEventListener('resize', () => { if (!dragging) reconcile(); });
     reconcile(); syncSnow(); booting = false;
     if (window.Cal) Cal.init();
   })();

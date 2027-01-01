@@ -93,3 +93,25 @@ for (const [,name] of studio.matchAll(/data-wall="([a-z]+)"/g)) {
   }
   assert.ok(fs.readFileSync('src-tauri/src/themes.rs','utf8').includes('"winter-'+name+'"'));
 }
+
+// A legacy widget has no screen field. Disconnecting a display must not
+// migrate its widgets to the primary or mutate the saved configuration.
+run("GD.cfg.widgets=[{id:'legacy'},{id:'main',screen:0},{id:'right',screen:1}]");
+assert.equal(run("GD.widgetsFor().map(w=>w.id).join()"),'legacy,main');
+assert.equal(run("GD.widgetsFor(1).map(w=>w.id).join()"),'right');
+assert.equal(run("GD.widgetsFor(2).length"),0);
+assert.equal(run("GD.cfg.widgets.length"),3);
+const capabilities = JSON.parse(fs.readFileSync('src-tauri/capabilities/default.json'));
+for(const role of ['desktop','dock','bar']) {
+  assert.ok(capabilities.windows.includes(role));
+  assert.ok(capabilities.windows.includes(role+'-*'));
+}
+
+// Run the geometry checks in the Windows build alongside renderer tests.
+// These do not modify the Windows desktop or require physical monitors.
+if (process.platform==='win32' && process.env.GITHUB_ACTIONS) {
+  const {execFileSync}=require('node:child_process');
+  const exe=require('node:path').resolve('screen-tests.exe');
+  execFileSync('rustc',['--edition','2021','--test','src-tauri/src/screens.rs','-o',exe],{stdio:'inherit'});
+  try { execFileSync(exe,[],{stdio:'inherit'}); } finally { fs.rmSync(exe,{force:true}); }
+}

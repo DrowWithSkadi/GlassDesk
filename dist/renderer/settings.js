@@ -46,7 +46,7 @@ const View = {themes:()=>Themes.view()};
 /* ---------- Главная ---------- */
 function miniDesk() {
   const D = GD.display, S = GD.state.sizes, pc = (v, t) => (v / t * 100).toFixed(2) + '%';
-  const ws = GD.cfg.widgets.map((w) => { const [a, b] = S[w.size] || S.small; return `<div class="mw${w.opts && w.opts.bare ? ' bare' : ''}" title="${esc((GD.state.types[w.type] || {}).name || '')}" style="left:${pc(w.x - D.x, D.width)};top:${pc(w.y - D.y, D.height)};width:${pc(a, D.width)};height:${pc(b, D.height)}">${ln(w.type, 18)}</div>`; }).join('');
+  const ws = GD.widgetsFor(0).map((w) => { const [a, b] = S[w.size] || S.small; return `<div class="mw${w.opts && w.opts.bare ? ' bare' : ''}" title="${esc((GD.state.types[w.type] || {}).name || '')}" style="left:${pc(w.x - D.x, D.width)};top:${pc(w.y - D.y, D.height)};width:${pc(a, D.width)};height:${pc(b, D.height)}">${ln(w.type, 18)}</div>`; }).join('');
   const dk = GD.cfg.dock.enabled ? `<div class="md">${GD.cfg.dock.items.slice(0, 12).map((i) => `<i>${iconOf(i)}</i>`).join('')}</div>` : '';
   return `<div class="stage desk${GD.cfg.effects.snow && GD.cfg.effects.snowSettle ? ' snow' : ''}" style="aspect-ratio:${D.width}/${D.height}"><div class="w"></div>${ws}${dk}</div>`;
 }
@@ -83,10 +83,14 @@ const THUMB = {
 };
 const THW = { analog: 56, pomodoro: 56, ringclock: 56, folder: 47, text: 74 };
 const thumb = (t) => `<div class="th"><div class="cardlet"${t === 'dayname' || t === 'text' ? ' style="background:none;box-shadow:none;backdrop-filter:none"' : ''}><svg width="${(THW[t] || 90) * 1.25}" height="60" viewBox="0 0 ${THW[t] || 90} 50">${THUMB[t] || ''}</svg></div></div>`;
-let openW = null;
+let openW = null, widgetScreen = 0;
 View.widgets = () => {
+  const count = GD.state.wallpaper?.screens || 1;
+  if (widgetScreen >= count) widgetScreen = 0;
+  const target = count > 1 ? seg('data-screenpicker',String(widgetScreen),
+    Array.from({length:count}, (_,i)=>[String(i),i ? 'Экран '+(i+1) : 'Основной'])) : '';
   const T = GD.state.types, wx = GD.cfg.weather || {};
-  const list = GD.cfg.widgets.map((w) => {
+  const list = GD.widgetsFor(widgetScreen).map((w) => {
     const t = T[w.type]; if (!t) return '';
     const o = w.opts || {}, x = [];
     if (w.type === 'photo') { const n = (o.files || []).length; x.push(`<button class="btn sm" data-photo="${w.id}">${ln('plus', 15)}Добавить фото</button>${n ? `<span>${n} фото</span><button class="btn sm red" data-photoclr="${w.id}">Очистить</button>` : ''}`, `<label>Менять каждые ${seg(`data-opt="${w.id}" data-f="interval" data-num="1"`, o.interval || 8, [5, 8, 15, 30].map((v) => [v, v + ' с']))}</label>`); }
@@ -100,7 +104,7 @@ View.widgets = () => {
       ${t.sizes.length > 1 ? seg(`data-wsize="${w.id}"`, w.size, t.sizes.map((s) => [s, SZ(s)])) : ''}
       ${x.length ? `<button class="btn sm" data-more="${w.id}">${op ? 'Свернуть' : 'Вид'}</button>` : ''}<button class="btn ic" data-del="${w.id}" title="Убрать">${ln('trash', 17)}</button></div>${op && x.length ? `<div class="ext">${x.join('')}</div>` : ''}`;
   }).join('') || '<div class="row"><div class="g" style="color:var(--fg3)">Пока пусто. Добавь первый виджет ниже.</div></div>';
-  return `<h2>Виджеты</h2><h3 style="margin-top:0">На рабочем столе</h3><div class="box">${list}</div>
+  return `<div class="pageHeading"><h2>Виджеты</h2>${target}</div><h3 style="margin-top:0">На рабочем столе</h3><div class="box">${list}</div>
     <h3>Добавить</h3><div class="gal">${Object.entries(T).map(([k, t]) => `<div class="box gw" data-t="${esc(t.name)}">${thumb(k)}<b>${esc(t.name)}</b><p>${WDESC[k] || ''}</p><div class="sz">${t.sizes.map((s) => `<button data-add="${k}" data-size="${s}" title="Добавить: ${SIZE_RU[s].toLowerCase()}">${SZ(s)}</button>`).join('')}</div></div>`).join('')}</div>
     <h3>Город для погоды</h3><div class="box">${row('Город', `<input type="text" id="city" value="${esc(wx.name || wx.city || '')}" placeholder="Например, Таллин"><button class="btn" id="cityBtn">Найти</button>`, '<span id="cityNote">Погода берётся из Open-Meteo</span>')}</div>`;
 };
@@ -237,7 +241,7 @@ View.dock = () => {
     ${row('Сворачивание в значок', sw('dockAnimation', 'Сворачивание в значок'), 'При нажатии на активную программу в доке. Учитывает системное ограничение анимации')}
     ${row('Картинки окон при наведении', sw('dockPreview', 'Картинки окон при наведении'), 'Наведи на открытую программу, и над панелью появится её окно')}
     ${row('Корзина', sw('dock.showTrash', 'Корзина'))}
-    ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'Вернётся сама, когда выключишь это или закроешь GlassDesk')}</div>
+    ${row('Спрятать панель задач Windows', sw('system.hideTaskbar', 'Спрятать панель задач Windows'), 'На всех экранах. Вернётся при выключении этой настройки или выходе из GlassDesk.')}</div>
   <h3>Закреплённые программы</h3><div class="box apps">${d.items.map((it, i) => `<div class="ap" draggable="true" data-id="${esc(it.id)}" data-i="${i}" title="${esc(it.path || it.name)}"><div class="im">${iconOf(it)}</div><span>${esc(it.name)}</span>${it.builtin === 'settings' ? '' : `<button class="rm" data-rm="${esc(it.id)}" title="Убрать">${ln('close', 13)}</button>`}</div>`).join('')}<button class="ap add" data-act="dockPick"><div class="im">${ln('plus', 20)}</div><span>Добавить</span></button></div>
   <p class="note">Открытые программы сами появляются на панели справа от черты. Чтобы закрепить, нажми на значок правой кнопкой или перетащи его к остальным. Точка под значком значит, что программа открыта: клик покажет её окно, ещё один клик свернёт.</p>`;
 };
@@ -253,6 +257,10 @@ View.effects = () => {
 /* ---------- Система ---------- */
 function updRow() {
   const v = esc(GD.state.version), s = upd.status, b = (a, t, p) => `<button class="btn ${p ? 'pri' : ''}" data-act="${a}">${t}</button>`;
+  if (GD.state.preview) {
+    const number = GD.state.previewNumber ? ' ' + esc(GD.state.previewNumber) : '';
+    return `<div class="row" data-upd data-t="Обновления"><div class="wi">${ln('refresh',19)}</div><div class="g">GlassDesk Preview${number}<small>Тестовая сборка для Windows. Новые Preview скачиваются с GitHub вручную.</small></div></div>`;
+  }
   const M = {
     checking: ['Проверяю обновления', '', ''], latest: ['Установлена последняя версия', `Версия ${v}${upd.checked ? ', проверено в ' + new Date(upd.checked).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' }) : ''}`, b('updCheck', 'Проверить ещё раз')],
     available: [`Вышла версия ${esc(upd.version || '')}`, esc(upd.notes || ''), b('updDownload', 'Скачать', 1)], downloading: [`Скачиваю версию ${esc(upd.version || '')}`, 'Это около 10 МБ', ''],
@@ -293,7 +301,7 @@ function go(s, find) {
   }
 }
 // страница перерисовывается, только если поменялся состав (виджеты, программы, обои), а не от каждого ползунка
-const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.pointerSize, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
+const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, w.screen, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.pointerSize, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
   const openingWinter = anim || !$('.winterSettings');
@@ -305,7 +313,7 @@ function render(anim) {
   main.innerHTML = `<div class="sec${anim ? ' in' : ''}">${View[cur]()}</div>`;
   if (!anim && open && $('details', main)) $('details', main).open = true;
   if (GD.state.preview) {
-    for(const input of main.querySelectorAll('[data-k="system.autostart"],[data-act="uninstall"],[data-act="updCheck"]')) {
+    for(const input of main.querySelectorAll('[data-k="system.autostart"],[data-k="system.autoUpdate"],[data-act="uninstall"],[data-act="updCheck"]')) {
       input.disabled=true; input.title='Недоступно в тестовой версии';
     }
   }
@@ -333,12 +341,16 @@ function bind(root) {
   });
   const segs = (s, f) => $$(s, root).forEach((g) => $$('button', g).forEach((b) => b.onclick = (e) => { e.preventDefault(); $$('button', g).forEach((x) => x.classList.toggle('on', x === b)); f(g, b.dataset.v); }));
   const announce=group=>group.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.classList.contains('on'))));
-  root.querySelectorAll('.seg[data-k]').forEach(announce);
+  root.querySelectorAll('.seg[data-k],.seg[data-screenpicker]').forEach(announce);
   segs('.seg[data-k]', (g,v)=>{announce(g);setK(g.dataset.k,v)});
   root.querySelectorAll('.row input[type=range]').forEach(n=>n.setAttribute('aria-label',n.closest('.row').dataset.t));
   segs('.seg[data-wsize]', (g, v) => api.updateWidget(g.dataset.wsize, { size: v }));
   segs('.seg[data-opt]', (g, v) => api.updateWidget(g.dataset.opt, { opts: { [g.dataset.f]: g.dataset.num ? +v : v } }));
-  on('[data-add]', async (b) => { b.classList.add('ok'); b.innerHTML = ln('check', 15); b.style.display = 'grid'; b.style.placeItems = 'center'; await api.addWidget(b.dataset.add, b.dataset.size); });
+  segs('.seg[data-screenpicker]', (_,v) => {
+    widgetScreen = Number(v); openW = null; render();
+    $('#main [data-screenpicker] .on')?.focus({preventScroll:true});
+  });
+  on('[data-add]', async (b) => { b.classList.add('ok'); b.innerHTML = ln('check', 15); b.style.display = 'grid'; b.style.placeItems = 'center'; await api.addWidget(b.dataset.add, b.dataset.size, null, widgetScreen); });
   on('[data-more]', (b) => { openW = openW === b.dataset.more ? null : b.dataset.more; render(); });
   on('[data-del]', (b) => { const r = b.closest('.row'); r.style.transition = 'opacity .2s'; r.style.opacity = 0; setTimeout(() => api.removeWidget(b.dataset.del), 160); });
   $$('[data-wopt]', root).forEach((i) => i.onchange = () => api.updateWidget(i.dataset.wopt, { opts: { text: i.value.split(/\s*\/\s*/).join('\n') } }));

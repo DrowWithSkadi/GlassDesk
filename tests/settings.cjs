@@ -17,7 +17,12 @@ const path=require('node:path');
         window.calls=[];
         const handlers={};
         window.api={
-          getState:async()=>({config,preview,winPos:{x:0,y:0},wallpaper:{},version:'test',sizes:{},types:{},presets:{}}),
+          getState:async()=>({config,preview,previewNumber:'42',winPos:{x:0,y:0},wallpaper:{screens:2},version:'test',sizes:{small:[170,170]},types:{clock:{name:'Часы',sizes:['small']}},presets:{}}),
+          addWidget:async(type,size,opts,screen)=>{
+            calls.push(['add',type,size,screen]);
+            config.widgets.push({id:'extra',type,size,screen,opts:{},x:50,y:60});
+            handlers.config(config);
+          },
           on:(key,handler)=>handlers[key]=handler,
           sysState:async()=>({vol:{v:42,mute:false}}),
           barOpen:()=>{},
@@ -61,6 +66,22 @@ const path=require('node:path');
       await page.goto('https://glassdesk.test/renderer/settings.html');
       const click=selector=>page.locator(selector).click();
       const last=()=>page.evaluate(()=>calls.at(-1));
+      await click('[data-s="home"]');
+      if(preview)assert.match(await page.locator('[data-upd]').innerText(),/GlassDesk Preview 42/);
+      else assert.equal(await page.locator('[data-act="updCheck"]').isEnabled(),true);
+      await page.evaluate(()=>GD.cfg.widgets.push({type:'clock',id:'legacy',size:'small',x:10,y:15,opts:{}}));
+      await click('[data-s="widgets"]');
+      assert.ok(await page.locator('[data-del="legacy"]').isVisible());
+      await click('[data-screenpicker] [data-v="1"]');
+      assert.equal(await page.locator('[data-del="legacy"]').count(),0);
+      await click('[data-add="clock"]');
+      assert.deepEqual(await last(),['add','clock','small',1]);
+      assert.ok(await page.locator('[data-del="extra"]').isVisible());
+      await click('[data-screenpicker] [data-v="0"]');
+      assert.equal(await page.locator('[data-del="extra"]').count(),0);
+      assert.ok(await page.locator('[data-del="legacy"]').isVisible());
+      await click('[data-s="home"]');
+      assert.equal(await page.locator('.desk .mw').count(),1);
       await click('#editBtn');
       assert.deepEqual(await last(),['edit',true]);
       await click('[data-s="pointer"]');

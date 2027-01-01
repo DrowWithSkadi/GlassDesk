@@ -81,15 +81,24 @@ pub fn send_bottom(h: HWND) {
     unsafe { let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
 }
 
-pub fn taskbar(show: bool) {
-    let cmd = if show { SW_SHOW } else { SW_HIDE };
+fn taskbars() -> Vec<HWND> {
+    let mut bars: Vec<HWND> = tray().into_iter().collect();
+    let mut prev = None;
     unsafe {
-        if let Ok(t) = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) { let _ = ShowWindow(t, cmd); }
-        let mut prev: Option<HWND> = None;
-        loop {
-            match FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) {
-                Ok(h) if !h.0.is_null() => { let _ = ShowWindow(h, cmd); prev = Some(h); }
-                _ => break,
+        while let Ok(h) = FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), PCWSTR::null()) {
+            if h.0.is_null() || bars.contains(&h) { break; }
+            bars.push(h);
+            prev = Some(h);
+        }
+    }
+    bars
+}
+
+pub fn taskbar(show: bool) {
+    for h in taskbars() {
+        unsafe {
+            if IsWindowVisible(h).as_bool() != show {
+                let _ = ShowWindow(h, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
     }
@@ -103,7 +112,7 @@ pub fn work_area() -> (i32, i32, i32, i32) {
 }
 
 fn tray() -> Option<HWND> { unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok() } }
-pub fn taskbar_visible() -> bool { tray().map(|t| unsafe { IsWindowVisible(t).as_bool() }).unwrap_or(false) }
+pub fn taskbar_visible() -> bool { taskbars().iter().any(|&t| unsafe { IsWindowVisible(t).as_bool() }) }
 /// Нижняя граница для окон, когда панель задач на месте (если она сама прячется — весь экран)
 pub fn taskbar_top(mon_bottom: i32) -> i32 {
     unsafe {
@@ -226,12 +235,9 @@ pub fn wallpaper_path() -> Option<std::path::PathBuf> {
     let end = buf.iter().position(|v| *v == 0)?;
     Some(String::from_utf16(&buf[..end]).ok()?.into())
 }
-pub fn set_wallpaper(path: &Path) -> bool {
+pub fn legacy_wallpaper(path: &Path) -> bool {
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "WallpaperStyle", "10");
     reg_set_sz(HKEY_CURRENT_USER, "Control Panel\\Desktop", "TileWallpaper", "0");
-    change_wall_image(path)
-}
-pub fn change_wall_image(path: &Path) -> bool {
     let p = wide(&path.to_string_lossy());
     unsafe {
         SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p.as_ptr() as *mut c_void), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE).is_ok()

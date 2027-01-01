@@ -22,6 +22,9 @@ GD.scrollGesture = e => {
     return;
   }
 };
+// Existing settings have no screen property and belong to the primary display.
+GD.widgetsFor = (screen = 0) => GD.cfg.widgets.filter(w => (w.screen ?? 0) === screen);
+
 GD.init = async function () {
   document.addEventListener('wheel', GD.scrollGesture,{passive:false});
   const s = await api.getState();
