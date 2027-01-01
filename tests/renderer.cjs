@@ -73,3 +73,23 @@ assert.equal(run('GD.quick().join(",")'),'search,tasks');
 assert.equal(run('Object.keys(GD.gallery).length'),8);
 for(const url of run("Object.keys(GD.cursors).map(GD.pointerURL)"))assert.ok(fs.existsSync(dir+url),url);
 assert.match(run("GD.dockIcon({name:'Other',icon:'own.png'},'night')"),/own.png/);
+
+// Legacy installations keep snow preferences. Opening or browsing the
+// collection never enables effects or changes the Windows background.
+run("GD.cfg.effects={snow:true,snowAmount:65,snowSettle:false,snowman:true}; GD.cfg.wallpaper={mode:'system'}");
+const configBefore = run('JSON.stringify(GD.cfg)');
+const studio = run('View.themes()');
+assert.match(studio,/data-scene="winter"\s+aria-pressed="true"/);
+assert.match(studio,/data-winter="snowAmount".*value="65"/);
+assert.equal((studio.match(/data-wall="/g)||[]).length,6);
+assert.doesNotMatch(studio,/data-k="effects\.|data-mode=/);
+assert.doesNotMatch(run('View.effects()'),/Снег|Снежок|effects\.snow/);
+assert.equal(run('JSON.stringify(GD.cfg)'),configBefore);
+for (const [,name] of studio.matchAll(/data-wall="([a-z]+)"/g)) {
+  for (const suffix of ['', '-small']) {
+    const data=fs.readFileSync(dir+'../assets/winter/'+name+suffix+'.jpg');
+    assert.equal(data.readUInt16BE(0),0xffd8);
+    assert.equal(data.readUInt16BE(data.length-2),0xffd9);
+  }
+  assert.ok(fs.readFileSync('src-tauri/src/themes.rs','utf8').includes('"winter-'+name+'"'));
+}

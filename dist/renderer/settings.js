@@ -53,7 +53,7 @@ function miniDesk() {
 View.home = () => {
   const q = (k, t, ic) => `<div class="box qk" data-t="${t}"><div class="t">${ln(ic, 20)}${sw(k, t)}</div>${t}</div>`;
   return `<h2>Твой рабочий стол</h2>${miniDesk()}
-  <div class="quick">${q('effects.snow', 'Снег', 'snow')}${q('bar.enabled', 'Верхняя панель', 'top')}${q('dock.enabled', 'Нижняя панель', 'dock')}${q('system.autostart', 'Запуск с Windows', 'power')}</div>
+  <div class="quick"><button id="winterShortcut" class="box qk"><span class="t">${ln('snow',20)}${ln('chev',16)}</span>Зимняя тема</button>${q('bar.enabled', 'Верхняя панель', 'top')}${q('dock.enabled', 'Нижняя панель', 'dock')}${q('system.autostart', 'Запуск с Windows', 'power')}</div>
   <h3>Обновления</h3><div class="box">${updRow()}</div>
   <h3>Быстрые действия</h3><div class="box">
     ${row('Меню виджета', '<span class="val">правый клик</span>', 'Размер, открыть, убрать. Всё в одном месте')}
@@ -242,17 +242,12 @@ View.dock = () => {
   <p class="note">Открытые программы сами появляются на панели справа от черты. Чтобы закрепить, нажми на значок правой кнопкой или перетащи его к остальным. Точка под значком значит, что программа открыта: клик покажет её окно, ещё один клик свернёт.</p>`;
 };
 
-/* ---------- Снег и эффекты ---------- */
+/* ---------- Эффекты ---------- */
 const FXS = [['Погода', [['rain', 'Дождь', 'rain', 'Сила'], ['fog', 'Туман', 'fog', 'Густота']]],
   ['Небо и свет', [['stars', 'Звёзды', 'stars', 'Сколько'], ['aurora', 'Северное сияние', 'aurora', 'Яркость'], ['shooting', 'Падающие звёзды', 'comet', 'Как часто'], ['rays', 'Солнечные лучи', 'sun', 'Яркость'], ['dust', 'Пыль в луче света', 'dust', 'Сколько']]]];
 View.effects = () => {
   const fx = ([k, t, ic, a]) => `<div class="box fx" data-t="${t}"><div class="t">${ln(ic, 20)}<div class="g">${t}</div>${sw('effects.' + k, t)}</div><div class="more"><div><span class="lab">${a}</span>${range(`effects.${k}Amount`, 10, 100, 1, 'pct')}</div></div></div>`;
-  const snow = `<div class="box fx wide" data-t="Снег"><div class="t">${ln('snow', 20)}<div class="g">Снег</div>${sw('effects.snow', 'Снег')}</div><div class="more"><div class="snin">
-    ${row('Сколько снега', range('effects.snowAmount', 10, 100, 1, 'pct'))}
-    ${row('Ложится на виджеты', sw('effects.snowSettle', 'Ложится на виджеты'),'Проведи курсором по краю виджета, чтобы смахнуть снег.')}
-    <div class="snz" data-t="Снежок"><canvas id="snz" width="472" height="352"></canvas><div class="tx"><div style="display:flex;justify-content:space-between;gap:12px"><h3>Снежок</h3>${sw('effects.snowman', 'Снежок')}</div><p>Ходит по виджетам и чистит снег. Его можно погладить, ткнуть или взять мышкой. А если подкрасться со спины, испугается.</p><div class="em"></div></div></div>
-  </div></div></div>`;
-  return `<h2>Эффекты</h2>` + FXS.map(([h, l], i) => `<h3>${h}</h3><div class="fxs">${i ? '' : snow}${l.map(fx).join('')}</div>`).join('');
+  return `<h2>Эффекты</h2>` + FXS.map(([h, l]) => `<h3>${h}</h3><div class="fxs">${l.map(fx).join('')}</div>`).join('');
 };
 
 /* ---------- Система ---------- */
@@ -290,6 +285,7 @@ function renderNav() {
 }
 function go(s, find) {
   s = ALIAS[s] || s; if (!View[s]) s = 'home';
+  if (s === 'themes' && find) Themes.search(find);
   cur = s; renderNav(); render(true); $('#main').scrollTop = 0;
   if (find) {
     const n = $$('[data-t]', $('#main')).find((x) => x.dataset.t === find);
@@ -300,6 +296,9 @@ function go(s, find) {
 const shape = () => JSON.stringify([GD.cfg.widgets.map((w) => [w.id, w.size, w.x, w.y, { ...w.opts, notes: 0, items: 0, timers: 0 }]), GD.cfg.dock.items, GD.cfg.bar.quick, GD.cfg.wallpaper, GD.cfg.iconTint, GD.cfg.iconPack, GD.cfg.customIcons, GD.cfg.pointerPack, GD.cfg.pointerSize, GD.cfg.dock.enabled, GD.cfg.glass.preset, (GD.state.wallpaper || {}).url]);
 let shown = '';
 function render(anim) {
+  const openingWinter = anim || !$('.winterSettings');
+  setupSnowball.stop?.();
+  setupSnowball.stop = null;
   const focused=document.activeElement?.dataset;
   const main = $('#main'), open = !!$('details[open]', main);
   GD.glassEls = GD.glassEls.filter((g) => !main.contains(g.el));
@@ -311,13 +310,14 @@ function render(anim) {
     }
   }
   shown = shape(); bind(main);
+  if (openingWinter && $('.winterSettings', main)) $('#atelier', main).classList.add('enterWinter');
   if(!anim && focused?.quick && cur==='topbar'){
     const targets=$$('[data-quick]:enabled',main).filter(b=>b.dataset.quick===focused.quick);
     const next=targets.find(b=>b.dataset.shift===focused.shift)||targets[0];
     next?.focus({preventScroll:true});
     if(next?.matches(':focus-visible'))next.scrollIntoView({block:'nearest'});
   }
-  if (cur === 'glass') setupPreview(); if (cur === 'dock') setupBar(); if (cur === 'effects') setupSnowball();
+  if (cur === 'glass') setupPreview(); if (cur === 'dock') setupBar();
   requestAnimationFrame(() => GD.updateGlass());
 }
 const fill = (r) => r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min) * 100) + '%');
@@ -326,7 +326,6 @@ function bind(root) {
   const on = (s, f) => $$(s, root).forEach((n) => { n.onclick = () => f(n); });
   $$('input[type=checkbox][data-k]', root).forEach((n) => n.onchange = () => {
     setK(n.dataset.k, n.checked); $$(`input[data-k="${n.dataset.k}"]`, root).forEach((m) => { m.checked = n.checked; });
-    const dk = $('.desk', root); if (dk) dk.classList.toggle('snow', !!(GD.cfg.effects.snow && GD.cfg.effects.snowSettle));
   });
   $$('input[type=range][data-k]', root).forEach((n) => {
     fill(n);
@@ -358,7 +357,8 @@ function bind(root) {
     } else ids.splice(i,1);
     api.setConfig({bar:{quick:ids}});
   });
-  on('.qk',b=>{
+  on('#winterShortcut',()=>go('themes','Зимняя тема'));
+  on('.qk:has(input)',b=>{
     const input=b.querySelector('input');
     if(!input.disabled)input.click();
   });
@@ -494,27 +494,75 @@ function setupBar() {
   st.onmouseleave = () => { to = 0; if (!raf) raf = requestAnimationFrame(step); };
   draw();
 }
-function setupSnowball() {
+function setupSnowball(draft) {
   const c = $('#snz'); if (!c) return;
   const x = c.getContext('2d'), t0 = performance.now();
   const s = { x: 0, y: 300, dir: 1, st: 'idle', t: 0, A: 1.33, look: 0, lookY: 0, happy: 0, blink: 0, z: 0, sq: 0, spin: 0, lean: 0, ph: 0, carry: 0, wave: 0, sayT: 0, hop: 0, vx: 0, dizzy: 0 };
   let last = 0, over = false;
   c.onmouseenter = () => { over = true; }; c.onmouseleave = () => { over = false; };
+  const snow = $('#snowSample').getContext('2d');
+  const flakes = Array.from({length:140}, () => ({
+    x: Math.random()*960, y: Math.random()*540, r: 0.9+Math.random()*2.2, phase: Math.random()*6.28
+  }));
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let visible = true, frame, lastSample = '';
   const fr = (t) => {
-    if (!c.isConnected) return; requestAnimationFrame(fr);
-    if (t - last < 32) return; last = t;
+    if (!c.isConnected) { observer.disconnect(); return; }
+    if (!visible) return;
+    frame = requestAnimationFrame(fr);
+    if (t - last < 33) return;
+    const sample = [draft.snow, draft.snowAmount, reduced.matches].join();
+    if (reduced.matches && sample === lastSample && last) return;
+    lastSample = sample;
+    last = t;
+    snow.clearRect(0,0,960,540);
+    if (draft.snow) {
+      const time = reduced.matches ? 0 : (t-t0)/1000;
+      snow.fillStyle='#fffd';
+      for(let i=0;i<Math.round(draft.snowAmount*1.4);i++){
+        const f=flakes[i];
+        snow.beginPath();
+        snow.arc(f.x+12*Math.sin(time+f.phase), (f.y+time*(28+f.r*20))%548-4, f.r, 0, Math.PI*2);
+        snow.fill();
+      }
+    }
     const k = (t - t0) / 1000 % 14; s.st = over ? 'pet' : 'idle'; s.happy = over || (k > 5 && k < 8) ? 1 : 0; s.wave = !over && k > 5.5 && k < 8 ? 2 : 0; s.sq *= 0.82; s.look = Math.sin(t / 1700) * 0.6;
     if (s.blink > 0) s.blink--; else if (Math.random() < 0.012) s.blink = 4;
     x.clearRect(0, 0, 472, 352); x.fillStyle = '#eef4fd'; x.beginPath(); x.moveTo(0, 352); x.lineTo(0, 306); x.bezierCurveTo(120, 286, 300, 312, 472, 294); x.lineTo(472, 352); x.fill();
     x.save(); x.translate(226, 306); x.scale(4.700, 4.700); x.translate(0, -300); FX._drawMan(x, s, t); x.restore();
   };
-  requestAnimationFrame(fr);
+  const observer = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    cancelAnimationFrame(frame);
+    if (visible) frame = requestAnimationFrame(fr);
+  });
+  observer.observe($('#snowSample'));
+  setupSnowball.stop = () => { observer.disconnect(); cancelAnimationFrame(frame); };
 }
 
 /* ---------- Поиск по настройкам ---------- */
 function setupFind() {
   const q = $('#findQ'), box = $('#findList'); let idx = null, sel = 0, res = [];
-  const build = () => { idx = []; const seen = new Set(); for (const [id, name] of SECTIONS) { idx.push([name, id, null]); const d = document.createElement('div'); d.innerHTML = View[id](); $$('[data-t]', d).forEach((n) => { const k = id + n.dataset.t; if (!seen.has(k)) { seen.add(k); idx.push([n.dataset.t, id, n.dataset.t, (n.querySelector('small') || {}).textContent || '']); } }); } };
+  const build = () => {
+    idx = [];
+    const seen = new Set();
+    for (const [id, name] of SECTIONS) {
+      idx.push([name, id, null]);
+      if (id === 'themes') {
+        // Winter settings are searchable even when another theme is selected.
+        for (const term of Themes.winterTerms) idx.push([term, id, term]);
+        continue;
+      }
+      const d = document.createElement('div');
+      d.innerHTML = View[id]();
+      for (const n of $$('[data-t]',d)) {
+        const k = id+n.dataset.t;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        idx.push([n.dataset.t,id,n.dataset.t,n.querySelector('small')?.textContent || '']);
+      }
+    }
+  };
   const draw = () => {
     const v = q.value.trim().toLowerCase().replace(/ё/g, 'е'); if (!v) { box.classList.remove('on'); return; }
     if (!idx) build();

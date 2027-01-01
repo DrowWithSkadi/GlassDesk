@@ -121,7 +121,7 @@ pub fn default_config(wa: (i64, i64, i64, i64)) -> Value {
         "events": [],
         "wallpaper": { "mode": "system", "file": null },
         "dock": { "style":"glass", "enabled": true, "size": 54, "magnify": 1.4, "mode": "smart", "showTrash": true, "items": items },
-        "effects": { "tilt": false, "light": true, "appear": true, "jiggle": true, "snow": true, "snowAmount": 40, "snowSettle": true, "snowman": true,
+        "effects": { "tilt": false, "light": true, "appear": true, "jiggle": true, "snow": false, "snowAmount": 40, "snowSettle": true, "snowman": true,
                      "rain": false, "rainAmount": 50, "fog": false, "fogAmount": 45, "stars": false, "starsAmount": 50, "shooting": false, "shootingAmount": 50,
                      "aurora": false, "auroraAmount": 55, "rays": false, "raysAmount": 50, "dust": false, "dustAmount": 50 },
         "look": { "accent": "ice" },

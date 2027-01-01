@@ -3,7 +3,8 @@ const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 const path=require('node:path');
 (async()=>{
-  const browser=await chromium.launch({channel:'msedge'});
+  const browser=await chromium.launch(process.env.GLASSDESK_CHROMIUM ?
+    {executablePath:process.env.GLASSDESK_CHROMIUM} : {channel:'msedge'});
   try {
     for(const preview of [true,false]){
       const page=await browser.newPage({viewport:{width:1120,height:620}});
@@ -11,7 +12,7 @@ const path=require('node:path');
       page.on('pageerror',err=>{errors.push(err.message);console.error(err.stack)});
       page.setDefaultTimeout(5000);
       await page.addInitScript(preview=>{
-        const config={dock:{items:[{builtin:'files',id:'f',name:'Files'}],enabled:true,size:54,magnify:1.4},bar:{quick:['search','tasks'],opacity:92,enabled:true,wifi:true,vol:true,bt:true,clock:true,lang:true,app:true,pw:true},system:{},widgets:[],effects:{},glass:{},pointerPack:'system'};
+        const config={dock:{items:[{builtin:'files',id:'f',name:'Files'}],enabled:true,size:54,magnify:1.4},bar:{quick:['search','tasks'],opacity:92,enabled:true,wifi:true,vol:true,bt:true,clock:true,lang:true,app:true,pw:true},system:{},widgets:[],effects:{snow:false,snowAmount:37,snowSettle:true,snowman:true,rain:true},glass:{},pointerPack:'system'};
         if(location.pathname.endsWith('/bar.html'))config.bar={mode:'always',pw:true,quick:['tray']};
         window.calls=[];
         const handlers={};
@@ -43,7 +44,10 @@ const path=require('node:path');
             calls.push(['set',patch]);
             handlers.config(config);
           },
-          theme:async(scene,pack)=>calls.push(['theme',scene,pack]),
+          theme:async(...args)=>{
+            calls.push(['theme',...args]);
+            if(window.failTheme)throw 'Ошибка смены фона';
+          },
           wallCatalog:async (topic,page)=>{calls.push(['catalog',topic,page]);return {items:[{id:'abcdef',w:1920,h:1080}],last:45}}
         };
       },preview);
@@ -106,11 +110,73 @@ const path=require('node:path');
       assert.equal(await page.locator('.sampleDock .graphite').count(),1);
       assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='theme')),false);
       await click('#themeApply');
-      assert.deepEqual(await last(),['theme','koi','graphite']);
+      assert.deepEqual(await last(),['theme','koi','graphite','both',null]);
       await click('#themeUndo');
-      assert.equal((await last())[1],'undo');
+      assert.equal((await last())[3],'undo');
       await click('#themeWall');
-      assert.deepEqual(await last(),['theme','bloom','wall']);
+      assert.deepEqual(await last(),['theme','bloom','night','wall',null]);
+      await click('#themeOnly');
+      assert.deepEqual(await last(),['theme','bloom','night','theme',null]);
+      await click('[data-s="effects"]');
+      assert.equal(await page.locator('#snz, [data-k^="effects.snow"]').count(),0);
+      assert.equal(await page.locator('[data-k="effects.rain"]').count(),1);
+      const old=await page.evaluate(()=>JSON.stringify([calls,GD.cfg]));
+      await page.fill('#findQ','снежок');
+      await page.locator('#findQ').press('Enter');
+      await page.waitForSelector('#snz');
+      assert.ok(await page.locator('[data-scene="winter"][aria-pressed=true]').isVisible());
+      await click('[data-scene="cat"]');
+      assert.equal(await page.locator('#snz').count(),0);
+      await click('[data-scene="winter"]');
+      assert.equal(await page.locator('.winterSettings').evaluate(n=>getComputedStyle(n).animationName),'winterIn');
+      assert.equal(await page.locator('[data-wall]').count(),6);
+      for(const wall of await page.locator('[data-wall]').all()){
+        await wall.click();
+        const key=await wall.getAttribute('data-wall');
+        const image=page.locator('.sceneImage');
+        assert.equal(await image.getAttribute('src'),'../assets/winter/'+key+'.jpg');
+        assert.deepEqual(await image.evaluate(async img=>{
+          await img.decode();return [img.naturalWidth,img.naturalHeight];
+        }),[1920,1080]);
+      }
+      await click('#zoomWall');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await page.locator('.wallZoom img').getAttribute('src'),'../assets/winter/boulevard.jpg');
+      await page.keyboard.press('Escape');
+      await click('[data-wall="lake"]');
+      const amount=page.locator('#snowAmount');
+      assert.equal(await amount.inputValue(),'37');
+      await amount.press('End');
+      assert.equal(await page.locator('.snowRange output').textContent(),'100%');
+      await click('[data-winter="snowSettle"]');
+      assert.ok(await page.locator('[data-winter="snowman"]').isDisabled());
+      await click('[data-winter="snowSettle"]');
+      await click('[data-winter="snowman"]');
+      await click('[data-winter="snow"]');
+      assert.ok(await amount.isDisabled());
+      await click('[data-winter="snow"]');
+      assert.equal(await page.evaluate(()=>JSON.stringify([calls,GD.cfg])),old);
+      await page.setViewportSize({width:760,height:560});
+      assert.ok(await page.locator('#main').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await click('#themeWall');
+      assert.deepEqual(await last(),['theme','winter-lake','crystal','wall',null]);
+      assert.equal(await page.evaluate(()=>calls.some(c=>c[0]==='set' && c[1].dock?.mode)),false);
+      const snow={snow:true,snowAmount:100,snowSettle:true,snowman:false};
+      await click('#themeOnly');
+      assert.deepEqual(await last(),['theme','winter-lake','crystal','theme',snow]);
+      await click('#themeApply');
+      assert.deepEqual(await last(),['theme','winter-lake','crystal','both',snow]);
+      await page.evaluate(()=>window.failTheme=true);
+      await click('#themeApply');
+      assert.match(await page.locator('#atelier [role=status]').textContent(),/Ошибка/);
+      assert.ok(await page.locator('#themeOnly').isEnabled());
+      await page.evaluate(()=>window.failTheme=false);
+      await click('#themeUndo');
+      assert.equal((await last())[3],'undo');
+      await click('[data-s="home"]');
+      await click('#winterShortcut');
+      assert.equal(await page.locator('#snowAmount').inputValue(),'37');
+      await page.setViewportSize({width:1120,height:620});
       await click('[data-s="packs"]');
       assert.equal(await page.locator('[data-pack="graphite"] .graphite').count(),16);
       await click('[data-pack="graphite"]');

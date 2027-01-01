@@ -43,7 +43,7 @@
     dockMove: (id, to) => inv('dock_move', { id, to }),
     wallCatalog: (topic,page) => inv('wall_catalog',{topic,page}),
     pointerSet: (name,pixels,hotspot,size) => inv('pointer_set',{name,pixels,hotspot,size}),
-    theme: (scene, pack) => inv('theme_set', {scene,pack}),
+    theme: (scene, pack, mode, winter = null) => inv('theme_set', {scene, pack, mode, winter}),
     wallArt: bytes => inv('wall_art', bytes),
     wallFile: (f) => inv('wall_file', { file: f || null }),
     wallSystem: () => inv('wall_system'),
